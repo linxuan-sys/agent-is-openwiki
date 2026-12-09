@@ -9,7 +9,7 @@ generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
 # agent-is-openwiki — quickstart
 
 **agent-is-openwiki** is a native port of
-[langchain-ai/openwiki](https://github.com/langchain-ai/openwiki) for **Claude Code**,
+the upstream OpenWiki program (no longer maintained) for **Claude Code**,
 **OpenAI Codex**, **opencode**, and **pi**: an agent that generates and maintains a
 documentation wiki (an `openwiki/` directory) for *any* repository — the same wiki you are
 reading now was produced by running it against this repo.
@@ -33,25 +33,15 @@ python3 script), packaged on npm with a browser preview on the side.
 | [`scripts/install.cjs`](../scripts/install.cjs) | The installer behind `wiki install`: symlink strategy and per-host session-notice routing. See [the wiki CLI](install-and-cli.md). |
 | [`scripts/hooks/`](../scripts/hooks) | The session-start notice the installer routes: `cc-session-start.cjs` (Claude Code `SessionStart` hook) and `wiki-context.cjs` (shared `wikiNotice()` detection, also imported by the pi extension). |
 | [`view/`](../view/src) | The browser preview behind `wiki view` — see [wiki view](view-preview.md). |
-| [`upstream.lock.json`](../upstream.lock.json) | The upstream ref this port was ported from, plus a SHA-256 per reproduced file. |
-| [`scripts/check-upstream-drift.sh`](../scripts/check-upstream-drift.sh) | Re-hashes those files against the latest upstream release. |
-| [`scripts/extract-upstream-prompt.py`](../scripts/extract-upstream-prompt.py) | Pulls the planner/worker prompt text straight out of upstream's `src/agent/repository-prompts.ts` for reproduction in `SKILL.md`, so the prompt is never hand-retyped. |
 | [`scripts/openwiki-finalize.py`](../scripts/openwiki-finalize.py) | Step 2 `--snapshot` (migrate + body-hash state + claims preflight `--issues`) and Step 3b finalize (indexes, link validation, mermaid lint, claims reconciliation, `generated` provenance) of a run, plus `claims-submit`. Idempotent and never deletes content; tested by `scripts/test_finalize.py`. |
-| [`.github/workflows/upstream-drift.yml`](../.github/workflows/upstream-drift.yml) | Runs the drift check weekly and keeps one issue in sync with the report. |
 | [`README.md`](../README.md) | Human-facing install + usage guide. |
 
 The single source of truth for the agent's behavior is `.agents/skills/openwiki/SKILL.md`;
 it is the only agent definition, identical across hosts.
 
-> **This port is tracked against upstream `v0.9.0` and ships as `0.9.1`, repository output mode.** The planner
-> and per-page-worker prompts are extracted programmatically from
-> `src/agent/repository-prompts.ts` with
-> [`scripts/extract-upstream-prompt.py`](../scripts/extract-upstream-prompt.py) rather than
-> retyped, so transcription drift is not possible. See
-> [Detecting drift](architecture.md#detecting-upstream-drift) for how future upstream moves are
-> tracked and [Fidelity](../README.md#fidelity) for the per-file detail,
-> including the zero-dependency approximations (sqlite3 claims ledger, structural mermaid
-> lint, plan-json page queue) and what upstream ships that this port deliberately does not
+> **This port ships as `0.9.1`, repository output mode; upstream is frozen at `v0.9.0`.** See
+> [Fidelity](../README.md#fidelity) for the zero-dependency approximations (sqlite3 claims ledger,
+> structural mermaid lint, plan-json page queue) and what this port deliberately does not cover
 > (personal output mode, the chat prompt, upstream's own installer).
 
 ## Install & run
@@ -130,11 +120,9 @@ shallow wiki.
   ships to installers — it is the only version string, and the finalizer's `VERSION` constant is
   pinned to it by `scripts/test_finalize.py`); `npm run build` compiles `view/`, `npm test` runs
   the finalizer tests.
-- **Re-porting a change from upstream** → after updating `SKILL.md`, run
-  `sh scripts/check-upstream-drift.sh --update` to record the new hashes, and correct
-  [Fidelity](../README.md#fidelity) in the same change. Skipping the
-  `--update` leaves the lock asserting an older ref; running it *without* re-porting silences the
-  alarm while the port stays stale.
+- **Editing the prompts** → update `SKILL.md` (and `skill-en.md`) and the
+  [Fidelity](../README.md#fidelity) section in the same change; upstream is frozen, so there is no
+  drift alarm to silence.
 - **Finalizer logic** → [`scripts/openwiki-finalize.py`](../scripts/openwiki-finalize.py). The
   skill ships an identical twin at
   [`.agents/skills/openwiki/scripts/`](../.agents/skills/openwiki/scripts/) so installed-skill

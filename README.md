@@ -8,7 +8,7 @@
 
 ## What this is
 
-A **zero-runtime-dependency port of [OpenWiki](https://github.com/langchain-ai/openwiki) v0.9.1** that runs
+A **zero-runtime-dependency port of OpenWiki v0.9.1** (upstream no longer maintained) that runs
 inside any shell-based coding agent (Claude Code, Codex, opencode, Pi) instead of inside a dedicated CLI.
 
 OpenWiki upstream is a Node program: it owns the agent loop, the model client, the page queue, the
@@ -27,13 +27,12 @@ wiki view [wiki-dir]    # serve any openwiki/ directory in the browser with live
 
 ## Background & lineage
 
-1. **Upstream**: `langchain-ai/openwiki` — TypeScript, LangChain/DeepAgents agent loop, per-page worker
+1. **Upstream**: the OpenWiki program (no longer maintained) — TypeScript, LangChain/DeepAgents agent loop, per-page worker
    isolation, a claims verification queue, SQLite checkpoints, an interactive TUI and a visualizer.
 2. **Community port**: a shell-oriented rewrite that extracted the upstream prompts verbatim and
    replaced the runtime with host-agent orchestration plus a Python finalizer. This repository descends
    from that port (see `LICENSE` for the original copyright, retained as MIT requires).
-3. **This distribution**: prompts re-extracted against upstream **v0.9.0** (recorded in
-   `upstream.lock.json` with per-file SHA-256), the missing verification gates rebuilt as zero-dependency
+3. **This distribution**: prompts re-extracted against upstream **v0.9.0** (upstream now frozen), the missing verification gates rebuilt as zero-dependency
    approximations, the visualizer split out as `wiki view`, and the whole thing packaged as one npm
    package whose only installed artifacts are text, one Python file and prebuilt JS.
 
@@ -188,11 +187,9 @@ the upstream runtime, not to the method this port ships.
 ```
 .agents/skills/openwiki/   SKILL.md (zh default), skill-en.md, commands/, scripts/ (finalizer twin)
 scripts/                   bin.cjs (wiki entry), install.cjs, hooks/wiki-context.cjs,
-                           openwiki-finalize.py, test_finalize.py, extract-upstream-prompt.py,
-                           check-upstream-drift.sh
+                           openwiki-finalize.py, test_finalize.py
 view/                      TypeScript source of the preview (built into view/dist by prepublishOnly)
 openwiki/                  this repo's own generated wiki (self-documentation)
-upstream.lock.json         upstream version + per-file hashes the prompts were extracted from
 ```
 
 ## Develop, test, publish
@@ -205,9 +202,8 @@ npm pack --dry-run           # inspect the shipped file list
 npm publish                  # prepublishOnly rebuilds view/dist first
 ```
 
-`scripts/check-upstream-drift.sh --update` re-hashes upstream files against `upstream.lock.json`
-(needs raw.githubusercontent access). `scripts/extract-upstream-prompt.py` re-extracts prompts from a
-checkout of upstream.
+The upstream project is frozen; the prompts in this repository are the deliverable and are edited
+here directly.
 
 ## License
 
@@ -220,7 +216,7 @@ distribution are MIT as well.
 
 ## 这是什么
 
-把 **[OpenWiki](https://github.com/langchain-ai/openwiki) v0.9.1 移植成零运行时依赖**的技能包，跑在任何
+把 **OpenWiki v0.9.1 移植成零运行时依赖**的技能包（上游已停止维护），跑在任何
 shell 系编程智能体里（Claude Code、Codex、opencode、Pi），而不是跑在一个专用 CLI 里。
 
 上游 OpenWiki 是一个 Node 程序：自己持有智能体循环、模型客户端、页面队列、校验服务器和可视化器。
@@ -237,11 +233,11 @@ wiki view [wiki-dir]    # 浏览器实时预览任意 openwiki/ 目录
 
 ## 背景与来源
 
-1. **上游**：`langchain-ai/openwiki`——TypeScript、LangChain/DeepAgents 智能体循环、逐页 worker 隔离、
+1. **上游**：OpenWiki 程序（已停止维护）——TypeScript、LangChain/DeepAgents 智能体循环、逐页 worker 隔离、
    claims 校验队列、SQLite 断点、交互式 TUI 与可视化器。
 2. **社区 port**：面向 shell 的重写，逐字抽取上游提示词，用宿主智能体编排 + Python 收尾器替代运行时。
    本仓库继承自该 port（原版权见 `LICENSE`，MIT 要求保留）。
-3. **本发行版**：提示词对着上游 **v0.9.0** 重抽（`upstream.lock.json` 记录逐文件 SHA-256），缺失的校验闸
+3. **本发行版**：提示词对着上游 **v0.9.0** 重抽（上游已冻结），缺失的校验闸
    以零依赖近似重建，可视化器拆成 `wiki view`，整体打成一个 npm 包——安装产物只有文本、一个 Python
    文件和预构建 JS。
 
@@ -372,11 +368,9 @@ LangGraph 断点续跑。那些属于上游运行时，不属于本移植分发�
 ```
 .agents/skills/openwiki/   SKILL.md（中文默认）、skill-en.md、commands/、scripts/（收尾器 twin）
 scripts/                   bin.cjs（wiki 入口）、install.cjs、hooks/wiki-context.cjs、
-                           openwiki-finalize.py、test_finalize.py、extract-upstream-prompt.py、
-                           check-upstream-drift.sh
+                           openwiki-finalize.py、test_finalize.py
 view/                      预览的 TypeScript 源码（prepublishOnly 构建进 view/dist）
 openwiki/                  本仓库自己生成的 wiki（自文档）
-upstream.lock.json         抽提示词所对的上游版本 + 逐文件哈希
 ```
 
 ## 开发、测试、发布
@@ -389,8 +383,7 @@ npm pack --dry-run           # 检查 shipping 文件清单
 npm publish                  # prepublishOnly 先重建 view/dist
 ```
 
-`scripts/check-upstream-drift.sh --update` 对着 `upstream.lock.json` 重算上游哈希（需
-raw.githubusercontent 可达）。`scripts/extract-upstream-prompt.py` 从上游 checkout 重抽提示词。
+上游已冻结；本仓库的提示词即交付物，直接在这里编辑。
 
 ## 许可证
 

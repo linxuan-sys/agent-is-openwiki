@@ -37,8 +37,7 @@ dispatch where the host has a subagent tool, sequential writing otherwise. The p
 prompt text is identical either way. Keeping one file is what makes that possible.
 
 `SKILL.md` reproduces OpenWiki `v0.9.0`'s planner + per-page-worker prompts **verbatim from
-upstream source** (not from memory, extracted by
-[`scripts/extract-upstream-prompt.py`](../scripts/extract-upstream-prompt.py)), with harness
+upstream source** (extracted programmatically at port time; upstream is now frozen), with harness
 adaptations marked `[adapted]` inline: (a) DeepAgents' virtual filesystem → the host's native
 file tools on real paths; (b) upstream's durable page-job queue → the plan persisted to
 `.openwiki-plan.json` at the repository root plus one host subagent per page (sequential
@@ -278,54 +277,14 @@ The repo-local gate (`hooks/openwiki-gate.sh` plus the CC/Codex/opencode hook wi
 removed: background auto-updates are banned by the maintainer. Wiki runs happen only on an
 explicit user request; the Step 0 no-op check inside the skill still skips unchanged trees.
 
-## Detecting upstream drift
+## Detecting upstream drift (removed)
 
-The wiki's own idempotence (above) answers "did *this* repo change?". A second, independent
-loop answers "did *upstream* change?" — and it exists because nothing here can answer it
-otherwise.
-
-This port reproduces a slice of `langchain-ai/openwiki` as **prose inside prompt files**. There
-is no import, no lockfile entry, no dependency edge of any kind. Upstream can rewrite the
-planner prompt and every check in this repo still passes — that gap is exactly how the port
-spent six weeks tracking upstream `0.0.4` while upstream had already moved to `v0.3.3` before
-the OW-3 re-port closed it, how the OW-6 re-port closed the next gap to `v0.5.0`, and how the
-0.9.1 port later closed the largest one, to `v0.9.0`.
-
-So the drift is polled instead:
-
-- [`upstream.lock.json`](../upstream.lock.json) pins `trackedRef` (`v0.9.0`, the ref this port
-  was re-ported from) and, per reproduced file, a SHA-256 plus a `why` note naming what in this
-  repo depends on it. Tracked today: `src/agent/index.ts`, `src/agent/repository-prompts.ts`,
-  `src/agent/utils.ts`, `src/agent/wiki-finalizer.ts`, `src/agent/wiki-link-validator.ts`,
-  `src/okf/frontmatter.ts`, `src/okf/generated-provenance.ts`, `src/okf/index-sync.ts` — the
-  last five backing `scripts/openwiki-finalize.py`'s snapshot/finalize modes, the first three
-  backing the lifecycle and the planner/worker prompts.
-- [`scripts/check-upstream-drift.sh`](../scripts/check-upstream-drift.sh) resolves the latest
-  upstream release, re-hashes each tracked file at that ref, and diffs against the lock. Exit `0`
-  clean, `1` drift, `2` the check itself is broken (missing `jq`, unreachable API, bad `--ref`) —
-  a distinction the CI job relies on, since a broken check must not read as "no drift".
-- [`.github/workflows/upstream-drift.yml`](../.github/workflows/upstream-drift.yml) runs it
-  weekly and keeps a **single** issue in sync with the report, closing it when the port catches
-  up. One reused issue rather than a fresh one per run — a weekly job that opens a new issue
-  every time trains you to ignore the label. It also runs on pull requests touching the lock or
-  the script, so a hand-edited lock fails the PR.
-
-A file recorded as `GONE` would mean it does not exist at `trackedRef` — the lock's way of
-saying "upstream has this and the port does not cover it yet". None of the currently tracked
-files are in that state; what upstream ships and this port deliberately does not is recorded
-in `upstream.lock.json`'s `notCovered` map — the personal-wiki output mode and its OAuth
-connectors (`src/agent/prompts/personal.ts`), interactive chat (`CODE_SYSTEM_PROMPTS.chat`),
-and upstream's own coding-agent installer (`src/integrations/*`, of which this port *is* the
-alternative distribution) — and in the [README's Fidelity section](../README.md#fidelity).
-
-**Two traps worth keeping.** Never hash a file body captured through `$(...)` — command
-substitution strips trailing newlines, so every hash silently shifts and the check reports
-drift even against the ref the lock was built from. And an explicit `--ref` is validated
-before hashing, because a typo'd ref 404s every file and the report then claims upstream
-deleted the whole agent.
-
-Note that `--update` only *records* the current upstream hashes. It does not re-port anything;
-running it without doing the porting work converts a true alarm into a false all-clear.
+Upstream is frozen, so the drift lock, the polling script and the weekly CI job were removed.
+The prompts in this repository are the deliverable and are edited here directly. What upstream
+ships and this port deliberately does not cover is recorded in the
+[README's Fidelity section](../README.md#fidelity): the personal-wiki output mode and its OAuth
+connectors, interactive chat, and upstream's own coding-agent installer (of which this port *is*
+the alternative distribution).
 
 ## Headless / CI
 

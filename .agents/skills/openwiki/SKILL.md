@@ -1,6 +1,6 @@
 ---
 name: openwiki
-description: Generate or maintain an openwiki/ documentation wiki for this repository. Use when asked to initialize, build, update, or refresh the repo's OpenWiki docs. Auto-detects init (no openwiki/ yet) vs update (openwiki/ exists). Zero-dependency port of langchain-ai/openwiki v0.9.1 for shell-based agent hosts.
+description: Generate or maintain an openwiki/ documentation wiki for this repository. Use when asked to initialize, build, update, or refresh the repo's OpenWiki docs. Auto-detects init (no openwiki/ yet) vs update (openwiki/ exists). Zero-dependency port of OpenWiki v0.9.1 for shell-based agent hosts.
 license: MIT
 ---
 
@@ -8,7 +8,7 @@ license: MIT
 
 # openwiki — 文档 wiki 智能体
 
-OpenWiki（`langchain-ai/openwiki`）**v0.9.1** 面向 shell 型智能体宿主的移植版——**Codex**、**opencode**、**Claude Code**、**Pi** 都加载本文件。你就是那个智能体；本仓库就是目标。先判定模式、收集 git 证据，再按下面的系统提示行动。唯一运行时依赖是 `python3`（标准库，含 `sqlite3`）；其余全靠宿主自己的工具。
+OpenWiki **v0.9.1** 面向 shell 型智能体宿主的移植版（上游已停止维护）——**Codex**、**opencode**、**Claude Code**、**Pi** 都加载本文件。你就是那个智能体；本仓库就是目标。先判定模式、收集 git 证据，再按下面的系统提示行动。唯一运行时依赖是 `python3`（标准库，含 `sqlite3`）；其余全靠宿主自己的工具。
 
 宿主之间有差异的地方，本文件会就地说明。唯一真正的差异是子智能体：opencode 和 Claude Code 有 Task 工具，Codex 没有，Pi 默认也没有（装子智能体扩展的除外）。其余一切——系统提示、git 命令、`.last-update.json` 的形状、幂等逻辑——在各宿主间完全一致。本文件是唯一权威的智能体定义。
 

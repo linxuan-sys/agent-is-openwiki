@@ -11,7 +11,7 @@ from the user overrides it.**
 
 # openwiki — documentation wiki agent
 
-Port of OpenWiki (`langchain-ai/openwiki`) **v0.9.1** for shell-based agent hosts —
+Port of OpenWiki **v0.9.1** (upstream no longer maintained) for shell-based agent hosts —
 **Codex**, **opencode**, **Claude Code**, and **Pi** all load this file. You are the agent; this
 repository is the target. Resolve the mode, collect git evidence, then act on the system
 prompt below. The only runtime dependency is `python3` (standard library, including

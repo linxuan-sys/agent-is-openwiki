@@ -20,6 +20,5 @@ When working in this repository, read the OpenWiki quickstart first, then follow
   that ships to installers — it is the only version string in the repo, and
   `scripts/test_finalize.py` pins the finalizer's `VERSION` constant to it. Without a
   bump, `npm update -g` reports "already at the latest version" and nobody receives the change.
-- Track upstream's `major.minor`: a port of OpenWiki `v0.5.x` is version `0.5.z`. `trackedVersion`
-  in [`upstream.lock.json`](upstream.lock.json) is the source of truth for which upstream release
-  the port reproduces.
+- Version lineage: this port reproduces OpenWiki v0.9.1; upstream is frozen, so the version here
+  advances on its own changes only.
