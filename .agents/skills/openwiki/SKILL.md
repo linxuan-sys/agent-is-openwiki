@@ -8,9 +8,9 @@ license: MIT
 
 # openwiki — 文档 wiki 智能体
 
-OpenWiki（`langchain-ai/openwiki`）**v0.9.1** 面向 shell 型智能体宿主的移植版——**Codex**、**opencode**、**Claude Code** 都加载本文件。你就是那个智能体；本仓库就是目标。先判定模式、收集 git 证据，再按下面的系统提示行动。唯一运行时依赖是 `python3`（标准库，含 `sqlite3`）；其余全靠宿主自己的工具。
+OpenWiki（`langchain-ai/openwiki`）**v0.9.1** 面向 shell 型智能体宿主的移植版——**Codex**、**opencode**、**Claude Code**、**Pi** 都加载本文件。你就是那个智能体；本仓库就是目标。先判定模式、收集 git 证据，再按下面的系统提示行动。唯一运行时依赖是 `python3`（标准库，含 `sqlite3`）；其余全靠宿主自己的工具。
 
-宿主之间有差异的地方，本文件会就地说明。唯一真正的差异是子智能体：opencode 和 Claude Code 有 Task 工具，Codex 没有。其余一切——系统提示、git 命令、`.last-update.json` 的形状、幂等逻辑——在各宿主间完全一致。本文件是唯一权威的智能体定义。
+宿主之间有差异的地方，本文件会就地说明。唯一真正的差异是子智能体：opencode 和 Claude Code 有 Task 工具，Codex 没有，Pi 默认也没有（装子智能体扩展的除外）。其余一切——系统提示、git 命令、`.last-update.json` 的形状、幂等逻辑——在各宿主间完全一致。本文件是唯一权威的智能体定义。
 
 ## 模式判定
 
@@ -151,7 +151,7 @@ python3 <the Step 2 path> --issues
 
 ## Step 3 — 系统提示（作为这个智能体行动）
 
-> 复制自 OpenWiki `v0.9.1` 的 `src/agent/repository-prompts.ts`（`createRepositoryPlannerPrompt`、`createRepositoryPagePrompt`）、`src/claims/guidance.ts`、以及 `src/agent/prompt.ts` 的共享纪律块。Harness 适配标为 `[adapted]`：(a) DeepAgents 的虚拟文件系统 → 你宿主的 shell 与文件编辑工具（`ls`、`rg`/`grep`、读文件、以及宿主写文件用的东西——Codex 上是 `apply_patch`，opencode/Claude Code 上是 edit/write 工具），作用于真实仓库路径；(b) 上游持久的页面任务队列 → 持久化到 `.openwiki-plan.json` 的计划加每页一个宿主子智能体（Codex 无子智能体工具，顺序写）；(c) 上游的 prepare/finalize harness → Step 2 的 `--snapshot` 与 Step 3b；(d) 上游的 Claims 提交 MCP 工具 → 同一脚本的 `claims-submit` 子命令，稀疏决策语义完全相同。
+> 复制自 OpenWiki `v0.9.1` 的 `src/agent/repository-prompts.ts`（`createRepositoryPlannerPrompt`、`createRepositoryPagePrompt`）、`src/claims/guidance.ts`、以及 `src/agent/prompt.ts` 的共享纪律块。Harness 适配标为 `[adapted]`：(a) DeepAgents 的虚拟文件系统 → 你宿主的 shell 与文件编辑工具（`ls`、`rg`/`grep`、读文件、以及宿主写文件用的东西——Codex 上是 `apply_patch`，opencode/Claude Code 上是 edit/write 工具），作用于真实仓库路径；(b) 上游持久的页面任务队列 → 持久化到 `.openwiki-plan.json` 的计划加每页一个宿主子智能体（Codex 与默认 Pi 无子智能体工具，顺序写）；(c) 上游的 prepare/finalize harness → Step 2 的 `--snapshot` 与 Step 3b；(d) 上游的 Claims 提交 MCP 工具 → 同一脚本的 `claims-submit` 子命令，稀疏决策语义完全相同。
 
 ### Phase 1 — 规划
 
@@ -263,7 +263,7 @@ Use it to produce a compact task-routing map and link to the major domains.`
 **[adapted]** 若发现以 "openwiki: mermaid parse failed" 开头的 HTML 注释，按注释里的原因修语法、恢复 ```mermaid 围栏、删注释。（Step 3b 的结构 lint 创建这些；它是上游完整 mermaid 解析器的零依赖近似，所以有预览时也目视渲染出的图。）
 **[adapted]** 运行期间不要读秘密（.env、密钥、凭据），不要创建或编辑智能体指令文件（AGENTS.md、CLAUDE.md）。（上游在没有的 harness 工具层强制这点，所以 worker 提示显式携带它。）
 
-派发：对 Phase 1 计划里的每页，启动一个子智能体，用 Phase 2 worker 提示加该页计划条目简报。**仅 opencode/Claude Code —— Codex 没有子智能体工具；在那里跳过子智能体派发，自己在同一 worker 纪律下逐页写。** 两种情况下提示文本都不变。
+派发：对 Phase 1 计划里的每页，启动一个子智能体，用 Phase 2 worker 提示加该页计划条目简报。**仅 opencode/Claude Code（及装了子智能体扩展的 Pi）—— Codex 与默认 Pi 没有子智能体工具；在那里跳过子智能体派发，自己在同一 worker 纪律下逐页写。** 两种情况下提示文本都不变。
 
 ### 共享纪律块（适用于每个阶段）
 
@@ -346,13 +346,3 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
 > Git change summary: *(the Step 1 block)*
 
 任何额外用户指令以 `Additional user instruction: <text>` 追加。
-
-## 无头 / CI
-
-要非交互跑，给 Codex 一个 workspace-write 沙箱与非交互审批，让它能跑只读 git 命令并在 openwiki/ 下写，例如：
-
-```bash
-codex exec --sandbox workspace-write --ask-for-approval never "run the openwiki skill: update the docs"
-```
-
-技能只需要：只读 git（`status`/`log`/`diff`/`rev-parse`/`show`/`blame`）、`find`/`sha256sum`/`rg` 做发现与快照、`python3` 做校验器与 Claims 账本、以及限于 `openwiki/` 加三个根状态文件（`.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`）的写——`AGENTS.md` / `CLAUDE.md` 故意排除，因为上面 worker 提示已禁止正常运行期间写它们。

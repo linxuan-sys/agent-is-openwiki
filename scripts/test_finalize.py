@@ -1222,7 +1222,7 @@ class TestShippedCopy(unittest.TestCase):
 
 
 DOC_PAIR = (".agents/skills/openwiki/SKILL.md",
-            ".agents/skills/openwiki/skillen.md")
+            ".agents/skills/openwiki/skill-en.md")
 
 
 def _resolution_snippet(doc):

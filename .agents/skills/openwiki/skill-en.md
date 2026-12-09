@@ -12,13 +12,14 @@ from the user overrides it.**
 # openwiki — documentation wiki agent
 
 Port of OpenWiki (`langchain-ai/openwiki`) **v0.9.1** for shell-based agent hosts —
-**Codex**, **opencode**, and **Claude Code** all load this file. You are the agent; this
+**Codex**, **opencode**, **Claude Code**, and **Pi** all load this file. You are the agent; this
 repository is the target. Resolve the mode, collect git evidence, then act on the system
 prompt below. The only runtime dependency is `python3` (standard library, including
 `sqlite3`); everything else is your host's own tools.
 
 Where the hosts differ, this file says so inline. The only real difference is subagents:
-opencode and Claude Code have a Task tool, Codex does not. Everything else — the system
+opencode and Claude Code have a Task tool, Codex does not, and Pi does not by default
+(unless a subagent extension is installed). Everything else — the system
 prompt, the git commands, the `.last-update.json` shape, the idempotence logic — is
 identical across hosts. This file is the single authoritative agent definition.
 
@@ -51,13 +52,6 @@ identical across hosts. This file is the single authoritative agent definition.
 - The user asks to **distill / promote** patterns into skills → **distill mode**:
   same probe, substituting `distill.md` for `observe.md`; the result is authoritative
   for that mode.
-
-## Model tier
-
-OpenWiki assumes a frontier coding model. Run this on your host's strongest model with
-high reasoning effort — on Codex, something like `gpt-5.5`; on opencode/Claude Code, a
-frontier model set for the build agent. Do not run it on a small/fast tier —
-documentation quality depends on it.
 
 ## Context management — plan centrally, write in bounded contexts
 
@@ -238,7 +232,7 @@ Keep its output as the **Claims requiring attention** list for the Phase 1 promp
 > (`ls`, `rg`/`grep`, reading files, and whatever your host writes with — `apply_patch` on
 > Codex, the edit/write tools on opencode/Claude Code) on real repo paths; (b) upstream's
 > durable page-job queue → the plan persisted to `.openwiki-plan.json` plus one host
-> subagent per page (sequential writing on Codex, which has no subagent tool); (c) upstream's
+> subagent per page (sequential writing on Codex and default Pi, which have no subagent tool); (c) upstream's
 > prepare/finalize harness → Step 2's `--snapshot` and Step 3b; (d) upstream's Claims
 > submission MCP tools → the `claims-submit` subcommand of the same script, with identical
 > sparse-decision semantics.
@@ -431,7 +425,8 @@ Use it to produce a compact task-routing map and link to the major domains.`
 **[adapted]** Do not read secrets (.env, keys, credentials) and do not create or edit agent instruction files (AGENTS.md, CLAUDE.md) during the run. (Upstream enforces this in harness tooling the port does not have, so the worker prompt carries it explicitly.)
 
 Dispatch: for every page in the Phase 1 plan, launch one subagent briefed with the Phase 2
-worker prompt and that page's plan entry. **Opencode/Claude Code only — Codex has no
+worker prompt and that page's plan entry. **Opencode/Claude Code only (plus Pi with a
+subagent extension) — Codex and default Pi have no
 subagent tool; skip subagent dispatch there and write the pages yourself one at a time
 under the same worker discipline.** The prompt text does not change either way.
 
@@ -539,19 +534,3 @@ bodies and evidence are already current.
 > Git change summary: *(the Step 1 block)*
 
 Append any extra user instruction as `Additional user instruction: <text>`.
-
-## Headless / CI
-
-To run non-interactively, give Codex a workspace-write sandbox and non-interactive approvals
-so it can run the read-only git commands and write under openwiki/, e.g.:
-
-```bash
-codex exec --sandbox workspace-write --ask-for-approval never "run the openwiki skill: update the docs"
-```
-
-The skill only needs: read-only git (`status`/`log`/`diff`/`rev-parse`/`show`/`blame`),
-`find`/`sha256sum`/`rg` for discovery and the snapshot, `python3` for the finalizer and
-Claims ledger, and writes limited to `openwiki/` plus the three root state files
-(`.openwiki-run.json`, `.openwiki-plan.json`, `.openwiki-claims.db`) — `AGENTS.md` /
-`CLAUDE.md` are deliberately excluded, since the worker prompt above already forbids
-writing them during normal runs.
