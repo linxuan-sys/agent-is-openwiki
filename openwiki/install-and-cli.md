@@ -3,7 +3,7 @@ type: 子系统概念
 title: wiki CLI —— 安装、符号链接与会话通知
 description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: group/free, at: 2026-12-09T12:37:05Z }
+generated: { by: group/free, at: 2026-12-09T12:56:05Z }
 ---
 
 # wiki CLI —— 安装、符号链接与会话通知
@@ -23,14 +23,14 @@ target 默认 `other`(`parse()` 里 `target: "other"`,scripts/install.cjs:50-57)
 
 `wiki install` 永不复制文件,而是把包内技能目录(`SKILL_SRC =
 <package>/.agents/skills/openwiki`)符号链接进**目标宿主私有的技能目录**(`SKILL_DIRS`,
-scripts/install.cjs:58-65);四个真实宿主各装一个会话开始通知:
+scripts/install.cjs:59-69);四个真实宿主各装一个会话开始通知:
 
 | target | 技能目录 | 通知 |
 |---|---|---|
-| `claude` | `~/.claude/skills/openwiki` | `~/.claude/settings.json` 的 `SessionStart` hook(`installCcHook`,scripts/install.cjs:120-134) |
-| `pi` | `~/.pi/agent/skills/openwiki` | 扩展 `~/.pi/agent/extensions/openwiki-wiki-context.ts`(`installPiHook`,scripts/install.cjs:158-174) |
+| `claude` | `~/.claude/skills/openwiki` | `~/.claude/settings.json` 的 `SessionStart` hook(`installCcHook`,scripts/install.cjs:129-152) |
+| `pi` | `~/.pi/agent/skills/openwiki` | 扩展 `~/.pi/agent/extensions/openwiki-wiki-context.ts`(`installPiHook`,scripts/install.cjs:172-207) |
 | `codex` | `~/.codex/skills/openwiki` | `~/.codex/hooks/openwiki-wiki.json`(`installCodexHook`,scripts/install.cjs:195-208) |
-| `opencode` | `~/.config/opencode/skills/openwiki` | 插件 `~/.config/opencode/plugins/openwiki-wiki-context.ts`(`installOpencodeHook`,scripts/install.cjs:240-261) |
+| `opencode` | `~/.config/opencode/skills/openwiki` | 插件 `~/.config/opencode/plugins/openwiki-wiki-context.ts`(`installOpencodeHook`,scripts/install.cjs:255-292) |
 | `other`(默认) | `~/.agents/skills/openwiki`(共享目录,仅 `other` target 使用) | 无 |
 
 符号链接这一选择是承重设计:因为链接指向安装好的 npm 包内部,**`npm update -g`
@@ -39,7 +39,7 @@ scripts/install.cjs:58-65);四个真实宿主各装一个会话开始通知:
 
 ### 原子链接
 
-`install()`(`scripts/install.cjs:274`)先链接一个**临时名,再 rename 覆盖目标位置**,
+`install()`(`scripts/install.cjs:302-308`)先链接一个**临时名,再 rename 覆盖目标位置**,
 宿主因此永远不会观察到技能目录短暂缺失的窗口:
 
 ```js
@@ -59,13 +59,13 @@ fs.renameSync(tmp, link);
 其他任何东西(外来目录、别人的链接)都会被跳过并报 `skipped (not ours)`。同一套所有权
 逻辑保护每一个宿主集成:
 
-- Claude Code/Codex 的 hook 按**命令串**识别:`isOurHookCommand`(scripts/install.cjs:98-105)
-  接受三种——当前 base64 命令(`CC_HOOK_CMD`,scripts/install.cjs:94)、旧版引用已删除的
-  `cc-session-start.cjs` 的路径命令、含 `openwiki-wiki-context` 的命令——
+- Claude Code/Codex 的 hook 按**命令串**识别:`isOurHookCommand`(scripts/install.cjs:98-113)
+  接受四种——当前 base64 命令(`CC_HOOK_CMD`,scripts/install.cjs:94)、旧版引用已删除的
+  `cc-session-start.cjs` 的路径命令、含 `openwiki-wiki-context` 的命令,以及旧版纯 base64 内联(解码后含 `function wikiNotice`)的命令——
   `uninstallCcHook`/`uninstallCodexHook` 因此只摘本包条目,用户其余 hook 原样保留,旧安装
   升级后也不会残留指向已删脚本的死 hook;
 - pi 扩展文件只有以 marker 注释 `// agent-is-openwiki: wiki context hook` 开头才会被
-  删除(scripts/install.cjs:105)—— 不带 marker 的文件不是我们的,原样保留。
+  删除(scripts/install.cjs:114)—— 不带 marker 的文件不是我们的,原样保留。
 
 ## 会话开始通知
 
@@ -78,11 +78,11 @@ fs.renameSync(tmp, link);
 (scripts/install.cjs:18),工件因此不嵌入本包安装路径,可跨机器、跨 OS、跨包移动存活
 (设计意图见 scripts/install.cjs:14-17 的注释)。commit 8be210d 起,生成工件还自带
 fs/path 的 import/require——内联函数丢掉了模块级 require,而 `wikiNotice` 需要它们
-(`HOOK_INLINE` 首行,scripts/install.cjs:20-28;pi 扩展头部 scripts/install.cjs:160-162;
-opencode 插件头部 scripts/install.cjs:244-245)。
+(`HOOK_INLINE` 首行,scripts/install.cjs:20-28;pi 扩展头部 scripts/install.cjs:174-177;
+opencode 插件头部 scripts/install.cjs:262-263)。
 
 **Claude Code** —— `wiki install claude` 向 `~/.claude/settings.json` 的 `hooks.SessionStart`
-追加一条 hook,命令是 base64 内联的 `node -e`(`CC_HOOK_CMD`,scripts/install.cjs:94):
+写入一条 hook,命令是 base64 内联的 `node -e`(`CC_HOOK_CMD`,scripts/install.cjs:94)。安装器先用 `isOurHookCommand` 找出既有本包条目:恰好一条且已是当前命令时原样保留(报 `already present`),否则剔除识别出的旧条目再写入当前命令(报 `refreshed`,首次为 `installed`)——升级换通知文案时是刷新而非重复注册:
 
 ```json
 { "hooks": { "SessionStart": [ { "hooks": [ { "type": "command",
@@ -101,7 +101,7 @@ base64 是为了让内联代码不含 shell 元字符($、反引号、引号)—
 
 **pi** —— `wiki install pi` 写 `~/.pi/agent/extensions/openwiki-wiki-context.ts`,一个
 生成的扩展(受 marker 注释守卫,前文已述),它把同一个 `wikiNotice` 以源码形式内联 ——
-连同它自己的 `node:fs`/`node:path` import,scripts/install.cjs:160-162 —— 并把通知追加到
+连同它自己的 `node:fs`/`node:path` import,scripts/install.cjs:174-177 —— 并把通知追加到
 系统提示词,而不是注入 context:
 
 ```ts
@@ -115,13 +115,13 @@ pi.on("before_agent_start", async (event) => {
 它的唯一受支持方式。
 
 **Codex** —— `wiki install codex` 写 `~/.codex/hooks/openwiki-wiki.json`,装的就是同一条
-`CC_HOOK_CMD`。源码注释(scripts/install.cjs:191-193)说明缘由:Codex 会从其 config 的
+`CC_HOOK_CMD`。源码注释(scripts/install.cjs:202-204)说明缘由:Codex 会从其 config 的
 hooks 目录发现 CC 形状的 hooks.json,且事件名与 Claude Code 匹配(含 `SessionStart`),
 所以命令与 stdout 契约原样复用;幂等检查同样走 `isOurHookCommand`。
 
 **opencode** —— `wiki install opencode` 写
 `~/.config/opencode/plugins/openwiki-wiki-context.ts`,一个 v2 插件:`Plugin.define`
-注册 session `context` hook,把通知 push 进 `event.system`(scripts/install.cjs:240-261):
+注册 session `context` hook,把通知 push 进 `event.system`(scripts/install.cjs:262-292):
 
 ```ts
 await ctx.session.hook("context", async (event: any) => {
@@ -131,7 +131,7 @@ await ctx.session.hook("context", async (event: any) => {
 ```
 
 插件文件同样以 marker 注释守卫(`OC_PLUGIN_MARKER` =
-`// agent-is-openwiki: wiki context plugin`,scripts/install.cjs:235):uninstall 只删
+`// agent-is-openwiki: wiki context plugin`,scripts/install.cjs:255):uninstall 只删
 带本包 marker 的文件,其他文件原样保留。
 
 ## 包布局

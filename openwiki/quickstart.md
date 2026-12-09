@@ -3,7 +3,7 @@ type: 入口页
 title: agent-is-openwiki — 快速开始
 description: Wiki 入口页——agent-is-openwiki 是一个 OpenWiki 式的文档 wiki 技能，面向 Claude Code、Codex、opencode 与 pi，为目标仓库生成并维护 openwiki/ 文档 wiki，以零依赖 npm 包 agent-is-openwiki 发布。
 tags: [openwiki-cc, agent-is-openwiki, agent-port]
-generated: { by: group/free, at: 2026-12-09T12:37:05Z }
+generated: { by: group/free, at: 2026-12-09T12:56:05Z }
 ---
 
 # agent-is-openwiki — 快速开始

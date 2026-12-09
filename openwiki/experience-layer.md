@@ -3,7 +3,7 @@ type: 子系统概念
 title: 经验层
 description: openwiki/experience/ 是一份跨会话不断积累的档案，记录值得转化为 skill 的模式 —— 为什么它在结构上豁免于每一趟生成流程，三道守卫如何强制这一点，以及两个 skill 模式（observe 与 distill）如何写入和晋升它。
 tags: [openwiki-cc, experience-layer, finalizer, skills, wikiskill]
-generated: { by: group/free, at: 2026-12-09T12:37:05Z }
+generated: { by: group/free, at: 2026-12-09T12:56:05Z }
 ---
 
 # 经验层

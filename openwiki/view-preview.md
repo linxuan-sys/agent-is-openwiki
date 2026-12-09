@@ -3,7 +3,7 @@ type: 子系统概念
 title: wiki view — 浏览器预览
 description: agent-is-openwiki 背后的 `wiki view` 命令 —— 一个仅监听回环地址的静态服务器，带 SSE 实时重载，提供 wiki 的力导向图可视化；其安全姿态建立在固定路由表与带 SRI 锁定的 CDN 资产之上，并由两份配置的 TypeScript 构建编译而成。
 tags: [agent-is-openwiki, wiki-view, visualization, server, security]
-generated: { by: group/free, at: 2026-12-09T12:37:05Z }
+generated: { by: group/free, at: 2026-12-09T12:56:05Z }
 ---
 
 # `wiki view` — 浏览器预览
