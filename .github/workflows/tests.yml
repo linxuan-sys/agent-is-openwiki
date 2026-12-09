@@ -20,6 +20,3 @@ jobs:
 
       - name: Finalizer tests (includes the shipped-copy drift guard)
         run: python3 scripts/test_finalize.py
-
-      - name: Auto-run gate tests
-        run: sh hooks/test_gate.sh

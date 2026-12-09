@@ -18,22 +18,27 @@ Start at [quickstart.md](quickstart.md) if you haven't; this page is the deep di
 ## Four hosts, one agent definition
 
 The agent is written once. [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) is the single
-authoritative definition for every host: Claude Code, Codex, and opencode all discover
-`.agents/skills/<name>/SKILL.md`, and pi gets the same file through the same
-`~/.agents/skills/openwiki` symlink that `wiki install` lays down (pi additionally gets a
-session-context extension — see [the wiki CLI](install-and-cli.md)). There is no second copy
+authoritative definition for every host; `wiki install <host>` 把技能符号链接进各宿主私有的
+skill 目录：claude → `~/.claude/skills/openwiki`、pi → `~/.pi/agent/skills/openwiki`、
+codex → `~/.codex/skills/openwiki`、opencode → `~/.config/opencode/skills/openwiki`；`other`
+走共享的 `~/.agents/skills/openwiki`（通用跨智能体目录，也是默认安装目标）。宿主各自发现自己
+skill 目录里的 `SKILL.md` 并从那里运行校验器（pi 额外得到一个会话上下文扩展 — 见
+[the wiki CLI](install-and-cli.md)）。There is no second copy
 and no per-host fork; the slash-command and plugin layouts that once carried duplicates are
 gone.
 
-| | Claude Code / opencode / pi | Codex |
+| | opencode / Claude Code / 装了子智能体扩展的 Pi | Codex / 默认 Pi |
 |---|---|---|
 | Page writing | one **subagent per planned page**, each in its own bounded context | orchestrator writes pages one at a time under the same worker discipline (no subagent tool) |
-| Filesystem | the host's native read/edit/shell tools on real repo paths | same, `apply_patch` for writes |
-| Invocation | natural language ("update the openwiki docs"); the skill triggers on the request | same |
+
+其余差异与派发无关：所有宿主都在真实仓库路径上用原生读/编辑/shell 工具（Codex 的写入走
+`apply_patch`），也都由自然语言请求（"update the openwiki docs"）触发技能。
 
 That dispatch difference is the **only** place the hosts genuinely diverge, and it is expressed
 *inside* `SKILL.md` as a host-conditional paragraph rather than as separate files — subagent
-dispatch where the host has a subagent tool, sequential writing otherwise. The per-page worker
+dispatch where the host has a subagent tool（opencode/Claude Code 的 Task 工具，或 Pi 装了子智能体扩展）,
+sequential writing otherwise（Codex 与默认 Pi 没有子智能体工具， orchestrator 在同一 worker 纪律下逐页写）.
+The per-page worker
 prompt text is identical either way. Keeping one file is what makes that possible.
 
 `SKILL.md` carries the planner + per-page-worker prompts as its deliverable (edited here directly; the project is independently maintained), with harness
@@ -98,16 +103,17 @@ first later run after the user's own commit establishes the baseline. Never fall
 timestamp guessing. If `git` itself is unavailable, the run stops rather than writing a wiki
 without a baseline.
 
-**Step 1 also resolves the output language**: the user's explicit request, else the `language`
-field of `openwiki/.last-update.json`, else `en` — any BCP-47 tag. The resolved value is
-written back in Step 4 so later runs inherit it.
+**Step 1 also resolves the output language**: 用户为本次运行明确请求的语言，否则用户日常对话所用的
+语言（默认值 — 绝不因代码是英文而退回英文），否则 `openwiki/.last-update.json` 的 `language`
+字段，否则 `en` — 任何合法 BCP-47 标签。解析值在 Step 4 写回，供后续运行继承。
 
-**Step 2 — prepare the wiki** (migrate + provenance snapshot, before any writing). The
-finalizer is located by a probe ladder of five candidate paths — the repository's own
-`scripts/openwiki-finalize.py` first, then `.claude/skills/...` and `.agents/skills/...`
-copies, then the two `$HOME` installs — each probed for the `--snapshot` flag, stopping at
-the first that has it. A machine can hold several installs at different versions; only a
-probe tells them apart. Then:
+**Step 2 — prepare the wiki** (migrate + provenance snapshot, before any writing). 校验器由
+11 个候选路径的探针梯子定位：仓库自己的 `scripts/openwiki-finalize.py` 优先，然后是五个宿主的
+仓库级私有目录（`.claude/skills/openwiki/scripts`、`.agents/skills/openwiki/scripts`、
+`.codex/skills/openwiki/scripts`、`.pi/agent/skills/openwiki/scripts`、
+`.config/opencode/skills/openwiki/scripts`），再是五个 `$HOME` 等价物 — 逐个探 `--snapshot`
+标志，停在第一个有的。一台机器可能装着多个不同版本的安装（比如手抄进 `~/.agents` 的技能挨着
+插件）；只有探针能区分。Then:
 
 ```bash
 python3 <finalizer> --snapshot openwiki
@@ -191,10 +197,10 @@ gate described below.
 Its first line of output, on every run including the early returns, is the copy's own version:
 
 ```
-openwiki-finalize: version 0.9.1
+openwiki-finalize: version 0.9.13
 ```
 
-This exists because the script resolves from the five candidate paths above, any of which may
+This exists because the script resolves from the 11 candidate paths above, any of which may
 hold a marketplace install, a hand-copied folder, or a symlink into a checkout — and a stale
 copy is otherwise indistinguishable from a current one in its output. Three separate incidents
 have been an out-of-date finalizer doing the wrong thing in silence; the worst regenerated an
