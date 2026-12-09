@@ -21,6 +21,12 @@ const EXCLUDED_FILES = new Set(["INSTRUCTIONS.md", "log.md"]);
 const MARKDOWN_LINK = /\]\(([^)\s]+\.md)(?:#[^)]*)?\)/g;
 
 /**
+ * Matches an Obsidian-style wikilink (`[[page]]`, `[[page#anchor]]`,
+ * `[[page|alias]]`). Embeds (`![[...]]`) are not page references and are skipped.
+ */
+const WIKILINK = /(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
+
+/**
  * Strip a single pair of surrounding single or double quotes.
  */
 function stripQuotes(value: string): string {
@@ -180,8 +186,23 @@ async function readNode(file: string, wikiRoot: string): Promise<WikiNode> {
  */
 function linkNodes(nodes: WikiNode[], wikiRoot: string): WikiEdge[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
+  // Wikilinks name pages by basename, case-insensitively, anywhere in the vault.
+  const byName = new Map<string, WikiNode>();
+  for (const node of nodes) {
+    const base = node.id.slice(node.id.lastIndexOf("/") + 1).toLowerCase();
+    if (!byName.has(base)) byName.set(base, node);
+  }
   const edges: WikiEdge[] = [];
   const seen = new Set<string>();
+  const addEdge = (node: WikiNode, targetNode: WikiNode | undefined): void => {
+    if (!targetNode || targetNode.id === node.id) return;
+    const key = `${node.id}\n${targetNode.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push({ source: node.id, target: targetNode.id });
+    node.links.push(targetNode.id);
+    targetNode.backlinks.push(node.id);
+  };
   for (const node of nodes) {
     const fileDir = path.dirname(path.join(wikiRoot, `${node.id}.md`));
     for (const link of markdownLinks(node.body)) {
@@ -192,14 +213,11 @@ function linkNodes(nodes: WikiNode[], wikiRoot: string): WikiEdge[] {
       } catch {
         // Keep literal percent signs; the target must still match an existing node.
       }
-      const target = toId(wikiRoot, path.resolve(fileDir, decodedLink));
-      const targetNode = byId.get(target);
-      const key = `${node.id}\n${target}`;
-      if (!targetNode || target === node.id || seen.has(key)) continue;
-      seen.add(key);
-      edges.push({ source: node.id, target });
-      node.links.push(target);
-      targetNode.backlinks.push(node.id);
+      addEdge(node, byId.get(toId(wikiRoot, path.resolve(fileDir, decodedLink))));
+    }
+    for (const match of node.body.matchAll(WIKILINK)) {
+      const name = match[1]!.trim().replace(/\.md$/i, "").toLowerCase();
+      addEdge(node, byName.get(name) ?? byName.get(name.slice(name.lastIndexOf("/") + 1)));
     }
   }
   return edges;

@@ -710,7 +710,7 @@ function renderReader(id: string): void {
   // The page body is rendered as markdown, and marked passes raw HTML through, so
   // sanitize before innerHTML: DOMPurify strips scripts, event handlers, and unsafe
   // URL schemes. This is defense in depth on top of the server's CSP.
-  const html = DOMPurify.sanitize(marked.parse(stripFrontmatter(n.body)));
+  const html = DOMPurify.sanitize(marked.parse(wikilinksToMarkdown(n, stripFrontmatter(n.body))));
   $("#detail").innerHTML =
     `<div class="eyebrow">${escapeHtml(n.type)}</div>` +
     `<h1 class="doc-title">${escapeHtml(n.title)}</h1>` +
@@ -736,6 +736,30 @@ function renderReader(id: string): void {
 /**
  * Turn in-page markdown links that resolve to a node into in-app navigation.
  */
+/**
+ * Turn Obsidian-style wikilinks into relative markdown links so the reader's
+ * existing link rewriting makes them clickable. Dangling targets stay as text.
+ */
+function wikilinksToMarkdown(node: WikiNode, body: string): string {
+  const dir = node.id.includes("/")
+    ? node.id.slice(0, node.id.lastIndexOf("/"))
+    : "";
+  const up = dir ? dir.split("/").map(() => "..").join("/") + "/" : "";
+  return body.replace(
+    /(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g,
+    (_match, target: string, alias?: string) => {
+      const name = target.trim().replace(/\.md$/i, "").toLowerCase();
+      const hit = graph.nodes.find(
+        (n) =>
+          n.id.toLowerCase() === name ||
+          n.id.slice(n.id.lastIndexOf("/") + 1).toLowerCase() === name,
+      );
+      if (!hit) return alias ?? target;
+      return `[${alias ?? hit.title}](${up}${hit.id}.md)`;
+    },
+  );
+}
+
 function rewriteLinks(node: WikiNode): void {
   const dir = node.id.includes("/")
     ? node.id.slice(0, node.id.lastIndexOf("/"))
