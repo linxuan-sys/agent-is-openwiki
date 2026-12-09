@@ -14,12 +14,10 @@ function wikiNotice(cwd) {
   }
   if (!entries.some((e) => e.endsWith(".md"))) return null;
   return (
-    `OpenWiki wiki detected at ${wiki}. ` +
-    "When a question touches architecture, dependencies, or unresolved design decisions, " +
-    "consult it through the openwiki skill (search first, then read the relevant sections) " +
-    "instead of re-deriving from source alone. When you establish durable decisions or " +
-    "important facts, record them into the wiki following the skill's update flow. " +
-    "Do not preload or enumerate the whole wiki."
+    `OpenWiki wiki at ${wiki}. Load the openwiki skill first, then start from ` +
+    `${wiki}/quickstart.md and follow its links. Consult the wiki for architecture ` +
+    "and dependency questions instead of re-deriving from source; record durable " +
+    "decisions through the skill's update flow. Do not preload the whole wiki."
   );
 }
 

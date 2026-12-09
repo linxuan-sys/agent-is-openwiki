@@ -1,316 +1,271 @@
 ---
-type: Architecture Overview
-title: Architecture — how a run executes
-description: The execution contract behind an agent-is-openwiki run — mode routing, the git-evidence/snapshot/system-prompt/finalize/metadata lifecycle, claims reconciliation, idempotence, root-agent-file behavior, prompt provenance, and why no pass writes inside the experience layer while the root index still links to it.
+type: 架构总览
+title: 架构 —— 一次运行如何执行
+description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: group/free, at: 2026-12-09T12:20:20Z }
+generated: { by: group/free, at: 2026-12-09T12:37:05Z }
 ---
 
-# Architecture — how a run executes
+# 架构 —— 一次运行如何执行
 
-The package has no runtime of its own. Its "architecture" is the **execution contract** encoded
-in the agent definition: what the host model must do, in what order, before and after it writes
-documentation. This page describes that contract and how it is packaged — as the npm package
-`agent-is-openwiki` ([the wiki CLI](install-and-cli.md)) — for four hosts.
+这个包没有自己的运行时。它的"架构"是编码在智能体定义中的**执行契约**：宿主模型在写
+文档之前、期间、之后必须做什么、按什么顺序做。本页描述该契约，以及它如何被打包 —— 作为
+npm 包 `agent-is-openwiki`（[wiki CLI](install-and-cli.md)）—— 提供给四个宿主。
 
-Start at [quickstart.md](quickstart.md) if you haven't; this page is the deep dive.
+如果还没读过 [quickstart.md](quickstart.md)，请从那里开始；本页是深入剖析。
 
-## Four hosts, one agent definition
+## 四个宿主，一份智能体定义
 
-The agent is written once. [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) is the single
-authoritative definition for every host; `wiki install <host>` 把技能符号链接进各宿主私有的
-skill 目录：claude → `~/.claude/skills/openwiki`、pi → `~/.pi/agent/skills/openwiki`、
-codex → `~/.codex/skills/openwiki`、opencode → `~/.config/opencode/skills/openwiki`；`other`
-走共享的 `~/.agents/skills/openwiki`（通用跨智能体目录，也是默认安装目标）。宿主各自发现自己
-skill 目录里的 `SKILL.md` 并从那里运行校验器（pi 额外得到一个会话上下文扩展 — 见
-[the wiki CLI](install-and-cli.md)）。There is no second copy
-and no per-host fork; the slash-command and plugin layouts that once carried duplicates are
-gone.
+智能体只写一次。[`SKILL.md`](../.agents/skills/openwiki/SKILL.md) 是所有宿主唯一的权威
+定义；`wiki install <host>` 把技能符号链接进各宿主私有的 skill 目录：claude →
+`~/.claude/skills/openwiki`、pi → `~/.pi/agent/skills/openwiki`、codex →
+`~/.codex/skills/openwiki`、opencode → `~/.config/opencode/skills/openwiki`；`other`
+走共享的 `~/.agents/skills/openwiki`（通用跨智能体目录，也是默认安装目标）。宿主各自发现
+自己 skill 目录里的 `SKILL.md` 并从那里运行校验器（pi 额外得到一个会话上下文扩展 —— 见
+[wiki CLI](install-and-cli.md)）。没有第二份拷贝，也没有按宿主分叉的版本；过去承载重复
+副本的斜杠命令与插件布局已经移除。
 
 | | opencode / Claude Code / 装了子智能体扩展的 Pi | Codex / 默认 Pi |
 |---|---|---|
-| Page writing | one **subagent per planned page**, each in its own bounded context | orchestrator writes pages one at a time under the same worker discipline (no subagent tool) |
+| 页面写入 | 每个计划页面一个**子智能体**，各自运行在自己有界的上下文里 | 编排者在同一 worker 纪律下逐页写入（没有子智能体工具） |
 
 其余差异与派发无关：所有宿主都在真实仓库路径上用原生读/编辑/shell 工具（Codex 的写入走
 `apply_patch`），也都由自然语言请求（"update the openwiki docs"）触发技能。
 
-That dispatch difference is the **only** place the hosts genuinely diverge, and it is expressed
-*inside* `SKILL.md` as a host-conditional paragraph rather than as separate files — subagent
-dispatch where the host has a subagent tool（opencode/Claude Code 的 Task 工具，或 Pi 装了子智能体扩展）,
-sequential writing otherwise（Codex 与默认 Pi 没有子智能体工具， orchestrator 在同一 worker 纪律下逐页写）.
-The per-page worker
-prompt text is identical either way. Keeping one file is what makes that possible.
+这个派发差异是各宿主真正分叉的**唯一**之处，而且它*在 `SKILL.md` 内部*以宿主条件段落的
+形式表达，而不是拆成多个文件 —— 宿主有子智能体工具时用子智能体派发（opencode/Claude
+Code 的 Task 工具，或装了子智能体扩展的 Pi），否则顺序写入（Codex 与默认 Pi 没有子智能体
+工具，编排者在同一 worker 纪律下逐页写）。两种情况下每页 worker 的提示词文本完全相同。
+保持单一文件才使这成为可能。
 
-`SKILL.md` carries the planner + per-page-worker prompts as its deliverable (edited here directly; the project is independently maintained), with harness
-adaptations marked `[adapted]` inline: (a) DeepAgents' virtual filesystem → the host's native
-file tools on real paths; (b) the reference's durable page-job queue → the plan persisted to
-`.openwiki-plan.json` at the repository root plus one host subagent per page (sequential
-writing on hosts without a subagent tool); (c) the reference's prepare/finalize harness → Step 2's
-`--snapshot` and Step 3b; (d) the reference's Claims-submission MCP tools → the `claims-submit`
-subcommand of the same python script, with identical sparse-decision semantics.
+`SKILL.md` 把规划器 + 每页 worker 的提示词作为交付物（在此直接编辑；本项目独立维护），
+装置适配以 `[adapted]` 内联标注：(a) DeepAgents 的虚拟文件系统 → 宿主在真实路径上的原生
+文件工具；(b) 参考实现的持久页面任务队列 → 持久化到仓库根的 `.openwiki-plan.json` 加上
+每页一个宿主子智能体（无子智能体工具的宿主上顺序写入）；(c) 参考实现的 prepare/finalize
+装置 → Step 2 的 `--snapshot` 与 Step 3b；(d) 参考实现的 Claims 提交 MCP 工具 → 同一个
+python 脚本的 `claims-submit` 子命令，稀疏决策语义完全一致。
 
-## Mode routing
+## 模式路由
 
-The mode is resolved before any work:
+在任何工作开始之前先解析模式：
 
-- `init` → build from scratch (fresh generation even if `openwiki/` already exists — existing
-  pages are not preserved).
-- `update` → maintenance pass (inspect existing docs, edit surgically; `pages: []` is a valid
-  plan when nothing needs work).
-- **observe** → record one skill-worthy pattern into `openwiki/experience/` (the
-  [experience layer](experience-layer.md)), following
-  [`commands/observe.md`](../.agents/skills/openwiki/commands/observe.md).
-- **distill** → promote recurring patterns from the experience layer into proposed skills,
-  following [`commands/distill.md`](../.agents/skills/openwiki/commands/distill.md).
-- **empty** → auto-route: `test -d openwiki && echo update || echo init`.
+- `init` → 从零构建（即使 `openwiki/` 已存在也全新生成 —— 现有页面不被保留）。
+- `update` → 维护遍（检视现有文档，做外科手术式编辑；无事可做时 `pages: []` 是合法计划）。
+- **observe** → 把一个值得记录的模式记入 `openwiki/experience/`（即
+  [体验层](experience-layer.md)），遵循
+  [`commands/observe.md`](../.agents/skills/openwiki/commands/observe.md)。
+- **distill** → 把体验层中反复出现的模式提升为候选技能，遵循
+  [`commands/distill.md`](../.agents/skills/openwiki/commands/distill.md)。
+- **empty** → 自动路由：`test -d openwiki && echo update || echo init`。
 
-A leading `init`/`update` token selects the mode; any remaining text becomes an **additional
-user instruction** appended to the run. When the user planning context names files or pages or
-otherwise limits scope, that is a hard **scoped-update mandate**: preserve unrelated pages and
-the existing information architecture; schedule only directly requested pages and genuinely
-affected cross-references or navigation. There are no slash commands — a mode is selected by
-how the request is phrased, or auto-detected from the presence of `openwiki/`.
+开头的 `init`/`update` 词元选择模式；其余文本成为追加到本次运行的**附加用户指令**。当
+用户规划上下文点名文件或页面、或以其他方式限定范围时，那是一条硬性的**限定范围更新指令**：
+保留无关页面和现有信息架构；只调度被直接请求的页面，以及真正受影响的交叉引用或导航。没有
+斜杠命令 —— 模式由请求的措辞选择，或由 `openwiki/` 是否存在自动检测。
 
-## The run lifecycle (six steps)
+## 运行生命周期（六步）
 
-`SKILL.md` drives the model through a fixed sequence on every host.
+`SKILL.md` 在所有宿主上驱动模型走过一个固定序列。
 
-**Step 0 — pre-run no-op check** *(update mode only, and only when no extra instruction was
-given)*. Mirrors the reference `getUpdateNoopStatus` / `shouldCheckUpdateNoop`: skip the model work
-when nothing relevant changed. Read `openwiki/.last-update.json`; if it has a `gitHead`, the run
-is skipped when **both** hold:
-- `git status --short` is empty after removing any line for `openwiki/.last-update.json` or
-  under `openwiki/experience/` — the experience subtree is accumulated by observe mode, not
-  derived from repository evidence, so an uncommitted observation is not a reason to run;
-- `HEAD == gitHead`, **or** every path in `gitHead..HEAD` is under `openwiki/`.
+**Step 0 —— 运行前空转检查**（仅 update 模式，且仅当没有给出附加指令时）。对应参考实现的
+`getUpdateNoopStatus` / `shouldCheckUpdateNoop`：当没有相关变更时跳过模型工作。读取
+`openwiki/.last-update.json`；若其中有 `gitHead`，则**同时**满足以下两条才跳过本次运行：
+- `git status --short` 在去掉 `openwiki/.last-update.json` 自身以及 `openwiki/experience/`
+  之下的行后为空 —— 体验子树由 observe 模式累积，并非派生自仓库证据，因此一条未提交的
+  观察不构成运行的理由；
+- `HEAD == gitHead`，**或** `gitHead..HEAD` 中的每条路径都在 `openwiki/` 之下。
 
-With no recorded `gitHead`, this check is skipped and the run proceeds. When the check skips,
-the run still refreshes `updatedAt` in `.last-update.json` (the reference behavior — a no-op update
-still means OpenWiki ran) so freshness checks reflect the actual last run.
+没有记录 `gitHead` 时，跳过此检查，运行继续。当检查跳过运行时，本次运行仍会刷新
+`.last-update.json` 里的 `updatedAt`（参考实现的行为 —— 一次空转 update 依然意味着
+OpenWiki 跑过），使新鲜度检查反映真实的上次运行。
 
-**Step 1 — collect update context** (before any write; all `git --no-pager`, all read-only).
-Always `rev-parse HEAD` and `status --short`. On update with a `gitHead`, also
-`diff --name-only gitHead..HEAD` plus `log gitHead..HEAD` for orientation — the changed-paths
-list is the planner's update window. On init, or update without prior metadata,
-`log --max-count=20` instead. History is a discipline, not a prescribed block. A
-`.openwikiignore` check selects the git-history/discovery prompt variants and sets the read
-boundary for the whole run.
+**Step 1 —— 采集更新上下文**（任何写入之前；全部 `git --no-pager`，全部只读）。总是执行
+`rev-parse HEAD` 和 `status --short`。带 `gitHead` 的 update 还要 `diff --name-only
+gitHead..HEAD` 加 `log gitHead..HEAD` 用于定向 —— 变更路径列表就是规划器的更新窗口。init、
+或没有先前元数据的 update，则改为 `log --max-count=20`。历史是一门纪律，不是规定的固定
+文本块。`.openwikiignore` 检查选择 git 历史/发现式提示词变体，并为整次运行设定读取边界。
 
-If the working directory is **not a git repository**, the skill creates a baseline with
-`git init -q` and nothing else: never stages, never commits — staging and committing belong to
-the user, exactly as the reference. The first run then records no `gitHead` (unborn HEAD); the
-first later run after the user's own commit establishes the baseline. Never fall back to
-timestamp guessing. If `git` itself is unavailable, the run stops rather than writing a wiki
-without a baseline.
+若工作目录**不是 git 仓库**，技能只用 `git init -q` 建立基线，此外什么也不做：从不暂存、
+从不提交 —— 暂存和提交属于用户，与参考实现完全一致。首次运行因此不记录 `gitHead`（HEAD
+未诞生）；用户自己提交之后的第一次运行建立基线。绝不退回按时间戳猜测。若 `git` 本身不可用，
+运行直接停止，而不是在无基线的情况下写 wiki。
 
-**Step 1 also resolves the output language**: 用户为本次运行明确请求的语言，否则用户日常对话所用的
-语言（默认值 — 绝不因代码是英文而退回英文），否则 `openwiki/.last-update.json` 的 `language`
-字段，否则 `en` — 任何合法 BCP-47 标签。解析值在 Step 4 写回，供后续运行继承。
+**Step 1 还解析输出语言**：用户为本次运行明确请求的语言，否则用户日常对话所用的语言（默认
+值 —— 绝不因代码是英文而退回英文），否则 `openwiki/.last-update.json` 的 `language` 字段，
+否则 `en` —— 任何合法 BCP-47 标签。解析值在 Step 4 写回，供后续运行继承。
 
-**Step 2 — prepare the wiki** (migrate + provenance snapshot, before any writing). 校验器由
-11 个候选路径的探针梯子定位：仓库自己的 `scripts/openwiki-finalize.py` 优先，然后是五个宿主的
-仓库级私有目录（`.claude/skills/openwiki/scripts`、`.agents/skills/openwiki/scripts`、
+**Step 2 —— 准备 wiki**（迁移 + 溯源快照，先于任何写入）。校验器由 11 个候选路径的探针
+梯子定位：仓库自己的 `scripts/openwiki-finalize.py` 优先，然后是五个宿主的仓库级私有目录
+（`.claude/skills/openwiki/scripts`、`.agents/skills/openwiki/scripts`、
 `.codex/skills/openwiki/scripts`、`.pi/agent/skills/openwiki/scripts`、
-`.config/opencode/skills/openwiki/scripts`），再是五个 `$HOME` 等价物 — 逐个探 `--snapshot`
-标志，停在第一个有的。一台机器可能装着多个不同版本的安装（比如手抄进 `~/.agents` 的技能挨着
-插件）；只有探针能区分。Then:
+`.config/opencode/skills/openwiki/scripts`），再是五个 `$HOME` 等价物 —— 逐个探
+`--snapshot` 标志，停在第一个有的。一台机器可能装着多个不同版本的安装（比如手抄进
+`~/.agents` 的技能挨着插件）；只有探针能区分。然后：
 
 ```bash
 python3 <finalizer> --snapshot openwiki
 ```
 
-Backfills OKF front matter on pages missing it (tagging inferred fields
-`openwiki_generated: true` for a later run to upgrade) and writes `.openwiki-run.json` at the
-repository root: each concept page's body hash (SHA-256 of the body excluding front matter)
-plus its prior `generated` event. The state file lives outside `openwiki/`, is consumed and
-deleted by Step 3b, and is overwritten by the next run — a crash between the steps
-self-corrects. Snapshot mode also refreshes the source-file hashes behind every Claim evidence
-reference, and a **claims preflight** (`python3 <finalizer> --issues`) surfaces stale Claims
-to the planner.
+为缺少 OKF front matter 的页面回填之（推断字段标注 `openwiki_generated: true`，供之后的
+运行升级），并在仓库根写入 `.openwiki-run.json`：每个概念页的正文哈希（去掉 front matter
+后正文的 SHA-256）及其先前的 `generated` 事件。该状态文件位于 `openwiki/` 之外，由
+Step 3b 消费并删除，被下一次运行覆盖 —— 两个步骤之间的崩溃会自我修正。快照模式还会刷新
+每条 Claim 证据引用背后的源文件哈希，并且一次 **claims 预检**（`python3 <finalizer>
+--issues`）把过期的 Claim 暴露给规划器。
 
-**Step 3 — plan, then write pages.** The orchestrator first acts as the **planner**
-(the reference `createRepositoryPlannerPrompt`): explore the repo, design the smallest complete
-information architecture (hierarchical paths, `relatedPages` for navigation, quickstart
-required on init, `pages: []` allowed when an update needs nothing), and write the plan —
-path, title, purpose, seedPaths, relatedPages, instructions per page — to
-`.openwiki-plan.json` at the repository root so an interrupted run can resume from it. The
-planner prompt is told never to plan a page under `/openwiki/experience/`: that subtree is the
-[experience layer](experience-layer.md), written by its own modes rather than by a run, so a
-plan that included it would hand a Phase 2 worker a page to rewrite from repository evidence —
-exactly the regeneration the layer is designed to be exempt from.
+**Step 3 —— 先规划，再写页面。** 编排者首先扮演**规划器**（参考实现的
+`createRepositoryPlannerPrompt`）：探索仓库，设计最小而完整的信息架构（层级路径、用于
+导航的 `relatedPages`、init 时必须有 quickstart、update 无事可做时允许 `pages: []`），
+并把计划 —— 每页的路径、标题、目的、seedPaths、relatedPages、指令 —— 写入仓库根的
+`.openwiki-plan.json`，使被中断的运行可以从中恢复。规划器提示词被告知绝不在
+`/openwiki/experience/` 下规划页面：该子树是[体验层](experience-layer.md)，由它自己的
+模式写入而非由一次运行写入，包含它的计划会把一个页面交给 Phase 2 worker 按仓库证据重写
+—— 恰是该层被设计豁免的重生成。
 
-Per-page **baselines** come from `.openwiki-run.json`'s recorded `generated.at`: a page already
-advanced by a merged partial update is not regenerated for changes at or before its baseline;
-it is scheduled only when changes after that baseline, current Claims issues, language
-rewriting, navigation changes, or cross-page consistency require work. Commit messages since
-a baseline are hints about where to look; current code remains the evidence.
+每页的**基线**来自 `.openwiki-run.json` 记录的 `generated.at`：已被一次合并进来的部分
+更新推进过的页面，不会再因基线处或之前的变更被重生成；只有当基线之后的变更、当前的
+Claims issue、语言重写、导航变更或跨页一致性需要工作时才被调度。基线以来的提交信息是
+去哪里看的线索；当前代码仍然是证据。
 
-Then one **page worker** per planned page (the reference `createRepositoryPagePrompt`), each
-briefed with only its plan entry: update workers read the current page first and change only
-what repository evidence requires; every worker writes exactly one page and owns nothing else.
+然后每个计划页面一个**页面 worker**（参考实现的 `createRepositoryPagePrompt`），每个
+worker 只拿到自己的计划条目：update worker 先读当前页面，只改仓库证据要求的那些；每个
+worker 恰好写一页，此外不拥有任何东西。
 
-Every page MUST begin with valid OKF v0.2 concept front matter (`type` required; `title`,
-`description`, `tags` recommended). Workers must not author `generated`, `verified`,
-`sources`, `timestamp`, or OpenWiki control fields — OpenWiki owns those. The
-skeleton-critic and QA-verifier subagent waves of the old v0.3.3 port are gone: the reference
-deleted both subsystems, and the per-page worker model replaces them. The **diagram
-discipline** now comes from the reference's shared prompt blocks: where a runtime flow, lifecycle,
-data model, or branching control flow is clearer as a picture, the page embeds a Mermaid
-fence (`sequenceDiagram` / `stateDiagram-v2` / `erDiagram` / `flowchart`), grounded in
-inspected source. The broken-link and mermaid repair loops are the port's own `[adapted]`
-additions: a worker that finds an `openwiki: broken internal link` or
-`openwiki: mermaid parse failed` comment repairs the target or fence and deletes the comment.
+每个页面必须以合法的 OKF v0.2 概念 front matter 开头（`type` 必填；`title`、
+`description`、`tags` 建议）。worker 不得手工撰写 `generated`、`verified`、`sources`、
+`timestamp` 或 OpenWiki 控制字段 —— 那些归 OpenWiki 所有。旧 v0.3.3 移植版的
+skeleton-critic 与 QA-verifier 子智能体波次已经移除：参考实现删除了这两个子系统，每页
+worker 模型取而代之。**图示纪律**如今来自参考实现的共享提示词块：当运行时流程、生命周期、
+数据模型或分支控制流用图更清楚时，页面嵌入一个 Mermaid 围栏（`sequenceDiagram` /
+`stateDiagram-v2` / `erDiagram` / `flowchart`），以检视过的源码为据。断链与 mermaid
+修复循环是本移植自己的 `[adapted]` 增补：发现 `openwiki: broken internal link` 或
+`openwiki: mermaid parse failed` 注释的 worker 修复目标或围栏并删除该注释。
 
-**Claims reconciliation is now in scope** (adaptation (d) above). After writing its page, a
-worker runs:
+**Claims 对账现在在范围内**（上面的适配 (d)）。写完页面后，worker 运行：
 
 ```bash
 python3 <finalizer> claims-submit <page-id> <payload.json>
 ```
 
-where `<page-id>` is the page path relative to `openwiki/` without `.md`, and the sparse
-payload carries only the decisions the edits require: `confirmedClaimIds` for rechecked
-issue Claims, `claims` for revised or new propositions (evidence as canonical `repo://` URIs
-with optional `#L20-L48` line ranges), `retractedClaimIds` for removed propositions. The
-ledger is `.openwiki-claims.db` (sqlite3, standard library) at the repository root. Claims
-capture the material, source-dependent propositions the wiki relies on — responsibilities,
-flows, invariants, boundaries — so that later runs can detect when the evidence under them
-moved.
+其中 `<page-id>` 是相对 `openwiki/` 去掉 `.md` 的页面路径，稀疏 payload 只携带编辑所要求
+的决策：`confirmedClaimIds` 用于复核过的 issue Claim，`claims` 用于修订或新增命题（证据
+为规范的 `repo://` URI，可带 `#L20-L48` 行范围），`retractedClaimIds` 用于撤销的命题。账本
+是仓库根的 `.openwiki-claims.db`（sqlite3，标准库）。Claims 捕获 wiki 所依赖的、依赖源码
+的实质性命题 —— 职责、流程、不变量、边界 —— 使后续运行能发现其下的证据已经移动。
 
-**Step 3b — finalize (deterministic, no model involved).** Runs
-[`scripts/openwiki-finalize.py`](../scripts/openwiki-finalize.py) in finalize mode:
+**Step 3b —— finalize（确定性，无模型参与）。** 以 finalize 模式运行
+[`scripts/openwiki-finalize.py`](../scripts/openwiki-finalize.py)：
 ```bash
-python3 <the Step 2 path> openwiki --actor <the model you are running as>
+python3 <Step 2 的路径> openwiki --actor <你正在运行所用的模型>
 ```
-Regenerates every directory `index.md` (the root carries `okf_version: "0.2"`), annotates
-broken internal links with an HTML comment rather than deleting anything, structurally lints
-every ```mermaid fence (failed fences degrade to ```text with a repair comment), reconciles
-Claim evidence against the Step 2 source hashes (stale Claims get a repair comment in the page
-and `status: stale` in the ledger; rechecked-and-unchanged evidence restores `current`), then
-reconciles **generated provenance**: pages whose body changed this run are stamped
-`generated: { by: <actor>, at: <now> }` and lose any legacy `timestamp`; unchanged pages keep
-(or are restored to) their prior stamp. It deletes `.openwiki-run.json`, always exits 0, and
-never deletes content. It is idempotent by contract — a run that changes no page bodies leaves
-every wiki file byte-identical — otherwise a no-op `update` would churn files and defeat the
-gate described below.
+重新生成每个目录的 `index.md`（根目录带 `okf_version: "0.2"`），用 HTML 注释标注断开的
+内部链接而不是删除任何东西，对每个 ```mermaid 围栏做结构化 lint（失败的围栏降级为 ```text
+并附修复注释），将 Claim 证据与 Step 2 的源哈希对账（过期 Claim 在页面中得到修复注释、
+账本中 `status: stale`；复核后未变的证据恢复 `current`），然后对账 **generated 溯源**：
+本次运行正文有变的页面被盖 `generated: { by: <actor>, at: <now> }` 戳并去掉任何遗留的
+`timestamp`；未变的页面保持（或恢复为）原有戳。它删除 `.openwiki-run.json`，总是以退出码
+0 退出，从不删除内容。它按契约幂等 —— 一次不改变任何页面正文的运行让每个 wiki 文件
+字节级不变 —— 否则一次空转的 `update` 会搅动文件并击穿下文描述的门。
 
-Its first line of output, on every run including the early returns, is the copy's own version:
+它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
 openwiki-finalize: version 0.9.13
 ```
 
-This exists because the script resolves from the 11 candidate paths above, any of which may
-hold a marketplace install, a hand-copied folder, or a symlink into a checkout — and a stale
-copy is otherwise indistinguishable from a current one in its output. Three separate incidents
-have been an out-of-date finalizer doing the wrong thing in silence; the worst regenerated an
-authored `openwiki/experience/index.md` and stamped its candidates on a version that predated
-`EXCLUDED_DIRS` entirely. `VERSION` is pinned to `package.json` by `TestVersionBanner`, so the
-number it reports is the one users install by. Nothing parses this script's stdout, so the
-banner costs nothing to add.
+这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
+手工拷贝的目录、或指向某个 checkout 的符号链接 —— 一份过期拷贝在其输出中与一份新拷贝无
+从区分。已经有三起独立事故是过期的校验器静默做错事；最糟的一次重生成了一份手工撰写的
+`openwiki/experience/index.md`，并在一个完全没有 `EXCLUDED_DIRS` 的旧版本上盖了戳。
+`VERSION` 被 `TestVersionBanner` 钉在 `package.json` 上，因此它报告的数字就是用户据以
+安装的那个。没有任何东西解析这个脚本的 stdout，所以这个横幅毫无成本。
 
-**Step 4 — persist metadata.** Write `openwiki/.last-update.json` on **every** completed run,
-including no-ops (the reference behavior):
+**Step 4 —— 持久化元数据。** 在**每次**完成的运行上写 `openwiki/.last-update.json`，
+包括空转（参考实现的行为）：
 ```json
 { "updatedAt": "<ISO 8601>", "command": "init|update", "gitHead": "<git rev-parse HEAD>", "model": "<model id>", "language": "<resolved language>", "status": "complete" }
 ```
-`status` is the reference's `UpdateRunStatus` (`complete` | `interrupted`). This port always writes
-`complete`: it cannot persist metadata mid-interrupt, so an interrupted run leaves the previous
-file untouched and the next update re-runs on the dirty tree — the conservative equivalent of
-`interrupted`. The persisted `.openwiki-plan.json` plus the Claims ledger let a resumed run
-skip pages whose bodies and evidence are already current. A completed run deletes
-`.openwiki-plan.json`.
+`status` 是参考实现的 `UpdateRunStatus`（`complete` | `interrupted`）。本移植总是写
+`complete`：它无法在中断中途持久化元数据，因此被中断的运行让先前的文件原样不动，下一次
+update 在脏树上重跑 —— `interrupted` 的保守等价物。持久化的 `.openwiki-plan.json` 加上
+Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页面。完成的运行删除
+`.openwiki-plan.json`。
 
-## Idempotence & state
+## 幂等性与状态
 
-Several independent mechanisms keep re-runs cheap and honest:
+几个相互独立的机制让重跑既便宜又诚实：
 
-- **Body-hash snapshot (Steps 2/3b)** — each page's SHA-256 decides whether its `generated`
-  stamp advances. Unchanged bodies keep (or are restored to) their prior stamp, so a second
-  consecutive full run leaves every wiki file byte-identical. Only `.last-update.json`
-  refreshes its timestamp on a no-op, by design — and the tree hash the gate cares about
-  excludes it.
-- **`gitHead` in `.last-update.json`** — the commit the *next* `update` diffs against. This
-  single file replaces the reference OpenWiki's SQLite checkpointer; durable crash-resume is
-  intentionally dropped as unnecessary on these hosts. The single changed-paths window feeds
-  the planner, which applies per-page baselines from `.openwiki-run.json` so already-updated
-  pages are not regenerated.
-- **The Claims ledger (`.openwiki-claims.db`)** — every page's material propositions with
-  `repo://` evidence URIs. Snapshot mode refreshes the source hashes; `--issues` surfaces
-  stale ones; finalize mode annotates them in the page; the owning page's next worker
-  confirms, revises, or retracts each. A proposition that silently stopped being true is the
-  failure mode this closes.
-- **`EXCLUDED_DIRS` in `openwiki-finalize.py`** — every pass (frontmatter backfill, index
-  generation, link annotation, provenance stamping) reaches the filesystem through one helper,
-  `_iter_dirs`, and that helper refuses to descend into a directory named `experience`. Two
-  checks are required to keep every deterministic pass from *writing* anywhere inside the
-  [experience layer](experience-layer.md) — `_iter_dirs` keeps every pass from descending into
-  it, and `render_index` has its own, load-bearing `EXCLUDED_DIRS` check when building a parent
-  index — `_iter_dirs` yields its own argument *before* it filters anything, so without that
-  second check `_has_real_markdown` would report real pages inside an excluded directory and
-  every parent index would link straight into the layer. With both checks in place the layer
-  never gets an index written inside it, a body-hash entry, a stamped `generated` field, or a
-  backfilled front-matter block. The layer is written and owned by its own modes, not by a
-  wiki run, so none of that machinery should ever touch it.
+- **正文哈希快照（Steps 2/3b）** —— 每页的 SHA-256 决定其 `generated` 戳是否前进。未变的
+  正文保持（或恢复为）原有戳，因此连续第二次全量运行让每个 wiki 文件字节级不变。只有
+  `.last-update.json` 在空转时按设计刷新时间戳 —— 而且门关心的树哈希不含它。
+- **`.last-update.json` 里的 `gitHead`** —— 下一次 `update` 据以 diff 的提交。这单个
+  文件取代了参考 OpenWiki 的 SQLite checkpointer；持久的崩溃恢复被有意放弃，在这些宿主
+  上并不必要。这唯一的变更路径窗口喂给规划器，规划器应用来自 `.openwiki-run.json` 的每页
+  基线，使已更新的页面不被重生成。
+- **Claims 账本（`.openwiki-claims.db`）** —— 每页带 `repo://` 证据 URI 的实质性命题。
+  快照模式刷新源哈希；`--issues` 暴露过期的；finalize 模式在页面中标注它们；所属页面的
+  下一个 worker 确认、修订或撤销每一条。一个悄悄不再为真的命题正是它要堵住的失败模式。
+- **`openwiki-finalize.py` 里的 `EXCLUDED_DIRS`** —— 每个 pass（front matter 回填、索引
+  生成、链接标注、溯源盖戳）都经由一个助手 `_iter_dirs` 触及文件系统，而该助手拒绝进入
+  名为 `experience` 的目录。为使每个确定性 pass 不在[体验层](experience-layer.md)
+  **内部**写入任何东西，需要两道检查 —— `_iter_dirs` 让每个 pass 都不下探进它，而
+  `render_index` 在构建父索引时还有自己的一道、承重的 `EXCLUDED_DIRS` 检查 ——
+  `_iter_dirs` 会先产出自己的实参*再*过滤，因此没有第二道检查的话 `_has_real_markdown`
+  会报告被排除目录内存在真实页面，每个父索引都会直连进该层。两道检查都在位时，该层永远
+  不会在其内部得到索引写入、正文哈希条目、盖戳的 `generated` 字段或回填的 front matter
+  块。该层由它自己的模式写入和拥有，而非由一次 wiki 运行，所以那套机制永远不该碰它。
 
-  The one deliberate exception is navigation (OW-9). Not writing inside the layer is the
-  invariant; making the layer *unreachable* was an accident of it. A knowledge base that
-  accumulates across runs and that nothing links to is a knowledge base nobody reads, so
-  `render_index` emits exactly one fixed `- [Experience](experience/index.md)` entry — root
-  index only, and only when that `index.md` exists and the directory holds a real page. Both
-  conditions are load-bearing: `pass_links` runs immediately after `pass_indexes`, so authoring
-  a link to a missing target would annotate the root index as broken on the same run, and an
-  index-only stub advertises a layer with nothing behind it. A *nested* `experience/` is the
-  accident the exclusion exists to catch and stays unlinked — `report_excluded_dirs` warns
-  about it instead.
+  唯一有意为之的例外是导航（OW-9）。不在层内写入是不变量；让层*不可达*则是该不变量的
+  副作用。一个跨运行累积而没有任何东西链接到它的知识库，是一个没人读的知识库，所以
+  `render_index` 恰好发出一条固定的 `- [Experience](experience/index.md)` 条目 —— 仅限
+  根索引，且仅当该 `index.md` 存在且目录里有真实页面时。两个条件都承重：`pass_links`
+  紧跟在 `pass_indexes` 之后运行，因此链接到缺失的目标会在同一次运行中把根索引标注为
+  断链；而只有索引的空壳会宣传一个背后空无一物的层。*嵌套的* `experience/` 正是排除
+  机制要抓的事故，保持不被链接 —— `report_excluded_dirs` 会转而对它告警。
 
-## Root agent-file wiring
+## 根智能体文件接线
 
-The reference repository prompts carry no security section — it is enforced in harness tooling this project does not have — so the skill carries its own `[adapted]` line in the
-worker prompt: a run does **not** read secrets (`.env`, keys, credentials) and does **not**
-create or edit agent instruction files (`AGENTS.md`, `CLAUDE.md`). `openwiki/INSTRUCTIONS.md`,
-when present, is the user-authored repository brief: the planner reads it as scope and
-priorities and never rewrites it in a normal run — and it is reserved from concept front
-matter, index entries, and provenance like `index.md` and `log.md`. If a repository's agent
-instructions already reference OpenWiki, a run keeps those references accurate but does not
-edit them unless explicitly asked.
+参考仓库的提示词不带安全章节 —— 它由本项目不具备的装置工具强制 —— 所以技能在 worker
+提示词里带上自己的 `[adapted]` 行：一次运行**不**读秘密（`.env`、密钥、凭据），也**不**
+创建或编辑智能体指令文件（`AGENTS.md`、`CLAUDE.md`）。`openwiki/INSTRUCTIONS.md`（若
+存在）是用户撰写的仓库简报：规划器把它读作范围和优先级，并在正常运行中从不改写它 ——
+并且它像 `index.md` 和 `log.md` 一样，被排除在概念 front matter、索引条目和溯源之外。
+如果某仓库的智能体指令已经引用了 OpenWiki，一次运行让那些引用保持准确，但除非明确要求
+否则不编辑它们。
 
-## Auto-run via a session-end hook (removed)
+## 通过会话结束钩子自动运行（已移除）
 
-The repo-local gate (`hooks/openwiki-gate.sh` plus the CC/Codex/opencode hook wiring) was
-removed: background auto-updates are banned by the maintainer. Wiki runs happen only on an
-explicit user request; the Step 0 no-op check inside the skill still skips unchanged trees.
+仓库本地的门（`hooks/openwiki-gate.sh` 加 CC/Codex/opencode 的钩子接线）已被移除：
+维护者禁止后台自动更新。wiki 运行只在用户明确请求时发生；技能内的 Step 0 空转检查仍然会
+跳过未变的树。
 
-## Prompt provenance (drift tracking removed)
+## 提示词溯源（漂移跟踪已移除）
 
-This project is independently maintained. The drift lock, the polling script and the weekly CI
-job were removed: the prompts in this repository are the deliverable and are edited here
-directly. What this project deliberately does not cover is recorded in the
-[README's Scope section](../README.md#scope): the personal-wiki output mode and its OAuth
-connectors, interactive chat, and a coding-agent installer matrix (of which this skill *is* the
-alternative distribution).
+本项目独立维护。漂移锁、轮询脚本和每周 CI 任务已被移除：本仓库中的提示词就是交付物，
+直接在此编辑。本项目刻意不覆盖的内容记录在 [README 的 Scope
+章节](../README.md#scope)：个人 wiki 输出模式及其 OAuth 连接器、交互式聊天、以及编码
+智能体安装器矩阵（本技能正是其替代分发方式）。
 
-## Headless / CI
+## 无头 / CI
 
-For non-interactive runs, give the agent a workspace-write sandbox and non-interactive
-approvals so it can run the read-only git commands and write under `openwiki/`, e.g.:
+对于非交互式运行，给智能体一个 workspace-write 沙箱和非交互式审批，使其能运行只读 git
+命令并在 `openwiki/` 下写入，例如：
 
 ```bash
 codex exec --sandbox workspace-write --ask-for-approval never "run the openwiki skill: update the docs"
 ```
 
-The skill needs: read-only git (`status`/`log`/`diff`/`rev-parse`/`show`/`blame`),
-`find`/`sha256sum`/`rg` for discovery and the snapshot, `python3` for the finalizer and the
-Claims ledger, and writes limited to `openwiki/` plus the three root state files
-(`.openwiki-run.json`, `.openwiki-plan.json`, `.openwiki-claims.db`) — `AGENTS.md` /
-`CLAUDE.md` are deliberately excluded, since the worker prompt already forbids writing them
-during normal runs.
+技能需要：只读 git（`status`/`log`/`diff`/`rev-parse`/`show`/`blame`）、用于发现和快照的
+`find`/`sha256sum`/`rg`、用于校验器和 Claims 账本的 `python3`，以及限定在 `openwiki/`
+加三个根状态文件（`.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`）
+的写入 —— `AGENTS.md` / `CLAUDE.md` 被有意排除，因为 worker 提示词已经在正常运行期间
+禁止写它们。
 
-## Related pages
+## 相关页面
 
-- [quickstart.md](quickstart.md) — entry point, task routing, and install.
-- [install-and-cli.md](install-and-cli.md) — the `wiki` CLI: symlink install, session-start
-  notices, uninstall.
-- [view-preview.md](view-preview.md) — the `wiki view` browser preview.
-- [experience-layer.md](experience-layer.md) — the accumulated `openwiki/experience/` subtree
-  and its three guards.
+- [quickstart.md](quickstart.md) —— 入口、任务路由与安装。
+- [install-and-cli.md](install-and-cli.md) —— `wiki` CLI：符号链接安装、会话开始通知、
+  卸载。
+- [view-preview.md](view-preview.md) —— `wiki view` 浏览器预览。
+- [experience-layer.md](experience-layer.md) —— 累积的 `openwiki/experience/` 子树及其
+  三道守卫。

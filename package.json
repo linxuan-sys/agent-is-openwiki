@@ -1,6 +1,6 @@
 {
   "name": "agent-is-openwiki",
-  "version": "0.9.13",
+  "version": "0.9.14",
   "description": "Zero-dependency OpenWiki-style documentation wiki skill for coding agents (Claude Code, Codex, opencode, Pi): prompts + one python3 script, plus a built-in browser wiki preview command.",
   "license": "MIT",
   "type": "module",

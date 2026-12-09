@@ -96,11 +96,20 @@ const CC_HOOK_CMD = `node -e "eval(Buffer.from('${Buffer.from(HOOK_INLINE).toStr
 // Older installs wrote a file-path command; recognize those too so uninstall
 // never leaves a hook pointing at a deleted script.
 function isOurHookCommand(cmd) {
-  return (
-    cmd === CC_HOOK_CMD ||
-    String(cmd).includes("cc-session-start.cjs") ||
-    String(cmd).includes("openwiki-wiki-context")
-  );
+  const s = String(cmd);
+  if (s === CC_HOOK_CMD) return true;
+  if (s.includes("cc-session-start.cjs") || s.includes("openwiki-wiki-context")) return true;
+  // Older installs embedded the notice as base64 without any literal marker;
+  // recognize them by decoding, so upgrades refresh instead of duplicating.
+  const m = s.match(/Buffer\.from\(['"]([A-Za-z0-9+/=]+)['"]/);
+  if (m) {
+    try {
+      return Buffer.from(m[1], "base64").toString("utf8").includes("function wikiNotice");
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 const PI_EXT_MARKER = "// agent-is-openwiki: wiki context hook";
 const PI_EXT_NAME = "openwiki-wiki-context.ts";
@@ -122,15 +131,20 @@ function installCcHook() {
   const settings = readJson(file);
   settings.hooks = settings.hooks || {};
   const list = (settings.hooks.SessionStart = settings.hooks.SessionStart || []);
-  const present = list.some((e) => (e.hooks || []).some((h) => isOurHookCommand(h.command)));
-  if (present) {
+  const ours = list.filter((e) => (e.hooks || []).some((h) => isOurHookCommand(h.command)));
+  if (
+    ours.length === 1 &&
+    ours[0].hooks.length === 1 &&
+    ours[0].hooks[0].command === CC_HOOK_CMD
+  ) {
     console.log(`hook already present: ${file}`);
     return;
   }
-  list.push({ hooks: [{ type: "command", command: CC_HOOK_CMD }] });
+  const others = list.filter((e) => !ours.includes(e));
+  settings.hooks.SessionStart = [...others, { hooks: [{ type: "command", command: CC_HOOK_CMD }] }];
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
-  console.log(`hook installed: ${file} (SessionStart)`);
+  console.log(`hook ${ours.length ? "refreshed" : "installed"}: ${file} (SessionStart)`);
 }
 
 function uninstallCcHook() {
@@ -197,14 +211,20 @@ function installCodexHook() {
   const doc = readJson(file);
   doc.hooks = doc.hooks || {};
   const list = (doc.hooks.SessionStart = doc.hooks.SessionStart || []);
-  if (list.some((e) => (e.hooks || []).some((h) => isOurHookCommand(h.command)))) {
+  const ours = list.filter((e) => (e.hooks || []).some((h) => isOurHookCommand(h.command)));
+  if (
+    ours.length === 1 &&
+    ours[0].hooks.length === 1 &&
+    ours[0].hooks[0].command === CC_HOOK_CMD
+  ) {
     console.log(`hook already present: ${file}`);
     return;
   }
-  list.push({ hooks: [{ type: "command", command: CC_HOOK_CMD }] });
+  const others = list.filter((e) => !ours.includes(e));
+  doc.hooks.SessionStart = [...others, { hooks: [{ type: "command", command: CC_HOOK_CMD }] }];
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n");
-  console.log(`hook installed: ${file} (SessionStart)`);
+  console.log(`hook ${ours.length ? "refreshed" : "installed"}: ${file} (SessionStart)`);
 }
 
 function uninstallCodexHook() {
