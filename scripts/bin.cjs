@@ -19,8 +19,8 @@ if (cmd === "install" || cmd === "uninstall") {
   console.log(`wiki — OpenWiki v0.9.1 skills port (npm: agent-is-openwiki)
 
   wiki view [wiki-dir] [--port N] [--no-open]   preview an openwiki/ wiki in the browser
-  wiki install [claude|codex|opencode|all]      symlink the skill into the host skill dir
-  wiki uninstall [claude|codex|opencode|all]    remove those symlinks
+  wiki install [claude|pi|codex|opencode|all]   symlink the skill + route a session-start wiki notice
+  wiki uninstall [claude|pi|codex|opencode|all] remove those symlinks and hooks
 
 The skill (SKILL.md + scripts/openwiki-finalize.py) is what your coding agent
 loads; wiki view is for humans. No npm runtime dependencies, no slash commands.
