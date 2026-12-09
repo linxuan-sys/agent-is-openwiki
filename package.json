@@ -14,6 +14,7 @@
     "scripts/hooks",
     "scripts/openwiki-finalize.py",
     "view/dist",
+    "README.md",
     "LICENSE"
   ],
   "scripts": {
