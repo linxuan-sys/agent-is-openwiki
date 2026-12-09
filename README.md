@@ -6,7 +6,8 @@ slash commands: your coding agent *is* OpenWiki.
 
 The package ships three things:
 
-1. **A skill** (`.agents/skills/openwiki/SKILL.md`) — the upstream repository-mode
+1. **A skill** (`.agents/skills/openwiki/SKILL.md`, Chinese body with an English
+   frontmatter description; `skillen.md` beside it is the readable English twin) — the upstream repository-mode
    planner and per-page worker prompts, verbatim, plus the claims / language /
    mermaid / link / OKF discipline. Your host agent reads it and does the work with
    its own model, tools and subagents.

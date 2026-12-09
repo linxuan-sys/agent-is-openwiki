@@ -1221,7 +1221,8 @@ class TestShippedCopy(unittest.TestCase):
         self.assertEqual(names, {"observe.md", "distill.md"})
 
 
-DOC_PAIR = (".agents/skills/openwiki/SKILL.md",)
+DOC_PAIR = (".agents/skills/openwiki/SKILL.md",
+            ".agents/skills/openwiki/skillen.md")
 
 
 def _resolution_snippet(doc):
@@ -1332,9 +1333,9 @@ class TestDocClaims(unittest.TestCase):
         for doc in DOC_PAIR:
             with self.subTest(doc=doc):
                 text = (pathlib.Path(__file__).parent.parent / doc).read_text()
-                self.assertIn(
-                    "never include a page under it in the plan", text
-                )
+                phrase = ("绝不要把其下的页放进计划" if doc.endswith("SKILL.md")
+                          else "never include a page under it in the plan")
+                self.assertIn(phrase, text)
 
 
 class ClaimsWiki(TempWiki):
