@@ -13,14 +13,17 @@ const LINK_NAME = "openwiki";
 
 function usage() {
   console.log(`Usage:
-  wiki install [claude|pi|codex|opencode|all]
-  wiki uninstall [claude|pi|codex|opencode|all]
+  wiki install [claude|pi|codex|opencode|other]
+  wiki uninstall [claude|pi|codex|opencode|other]
 
-  claude    ~/.claude/skills/openwiki   (symlink) + SessionStart hook
-  pi        ~/.agents/skills/openwiki   (symlink) + session context extension
-  codex     ~/.agents/skills/openwiki   (symlink) + SessionStart hook (hooks.json)
-  opencode  same dir as codex           (symlink) + context plugin
-  all       every dir + every hook (default)
+  claude    ~/.claude/skills/openwiki        (symlink) + SessionStart hook
+  pi        ~/.pi/agent/skills/openwiki      (symlink) + session context extension
+  codex     ~/.codex/skills/openwiki         (symlink) + SessionStart hook (hooks.json)
+  opencode  ~/.config/opencode/skills/openwiki (symlink) + context plugin
+  other     ~/.agents/skills/openwiki        (symlink only, the shared cross-agent dir)
+
+  Each host target uses that host's PRIVATE skill dir. Only "other" writes the
+  shared ~/.agents/skills dir. Default target: other.
 
 No slash commands are installed: the host loads SKILL.md as a skill and runs
 scripts/openwiki-finalize.py from the linked directory. The hook/extension only
@@ -29,22 +32,24 @@ adds a notice when the working directory contains an openwiki/ wiki.
 }
 
 function parse(argv) {
-  const opts = { action: argv[0], target: "all" };
+  const opts = { action: argv[0], target: "other" };
   for (const a of argv.slice(1)) {
-    if (a === "claude" || a === "pi" || a === "codex" || a === "opencode" || a === "all") opts.target = a;
+    if (a === "claude" || a === "pi" || a === "codex" || a === "opencode" || a === "other") opts.target = a;
     else throw new Error(`unknown argument: ${a}`);
   }
   return opts;
 }
 
+const SKILL_DIRS = {
+  claude: [".claude", "skills"],
+  pi: [".pi", "agent", "skills"],
+  codex: [".codex", "skills"],
+  opencode: [".config", "opencode", "skills"],
+  other: [".agents", "skills"],
+};
+
 function targets(opts) {
-  const home = os.homedir();
-  const list = [];
-  if (opts.target !== "codex" && opts.target !== "opencode" && opts.target !== "pi") {
-    list.push(path.join(home, ".claude", "skills", LINK_NAME));
-  }
-  if (opts.target !== "claude") list.push(path.join(home, ".agents", "skills", LINK_NAME));
-  return [...new Set(list)];
+  return [path.join(os.homedir(), ...SKILL_DIRS[opts.target], LINK_NAME)];
 }
 
 function ours(link) {
@@ -256,10 +261,10 @@ function install(opts) {
     }
     console.log(`linked: ${link} -> ${SKILL_SRC}`);
   }
-  if (opts.target === "claude" || opts.target === "all") installCcHook();
-  if (opts.target === "pi" || opts.target === "all") installPiHook();
-  if (opts.target === "codex" || opts.target === "all") installCodexHook();
-  if (opts.target === "opencode" || opts.target === "all") installOpencodeHook();
+  if (opts.target === "claude") installCcHook();
+  if (opts.target === "pi") installPiHook();
+  if (opts.target === "codex") installCodexHook();
+  if (opts.target === "opencode") installOpencodeHook();
   console.log("Done. Reload your host so it discovers the skill.");
 }
 
@@ -272,10 +277,10 @@ function uninstall(opts) {
     fs.rmSync(link);
     console.log(`removed: ${link}`);
   }
-  if (opts.target === "claude" || opts.target === "all") uninstallCcHook();
-  if (opts.target === "pi" || opts.target === "all") uninstallPiHook();
-  if (opts.target === "codex" || opts.target === "all") uninstallCodexHook();
-  if (opts.target === "opencode" || opts.target === "all") uninstallOpencodeHook();
+  if (opts.target === "claude") uninstallCcHook();
+  if (opts.target === "pi") uninstallPiHook();
+  if (opts.target === "codex") uninstallCodexHook();
+  if (opts.target === "opencode") uninstallOpencodeHook();
 }
 
 try {
