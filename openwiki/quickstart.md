@@ -29,8 +29,6 @@ python3 script), packaged on npm with a browser preview on the side.
 | [`.agents/skills/openwiki/SKILL.md`](../.agents/skills/openwiki/SKILL.md) | The canonical agent definition for every host: full routing, the six-step lifecycle (Steps 0, 1, 2, 3, 3b, 4), and the verbatim upstream planner + per-page-worker prompts. The dispatch section is host-conditional: one subagent per page where the host has a subagent tool, sequential writing under the same worker discipline on Codex. |
 | [`.agents/skills/openwiki/commands/observe.md`](../.agents/skills/openwiki/commands/observe.md) | observe mode — appends one skill-worthy pattern candidate to `openwiki/experience/`. Excluded from every finalizer pass; never triggers a wiki run. |
 | [`.agents/skills/openwiki/commands/distill.md`](../.agents/skills/openwiki/commands/distill.md) | distill mode — reads `openwiki/experience/candidates/`, groups recurring patterns against `openwiki/experience/decisions.md`, and proposes skills for a person to approve. |
-| [`hooks/openwiki-gate.sh`](../hooks/openwiki-gate.sh) | Optional repo-local shell gate for auto-running the wiki from a session-end hook — Claude Code `Stop` ([`.claude/settings.json`](../.claude/settings.json)), Codex `Stop` ([`.codex/hooks.json`](../.codex/hooks.json)), opencode `session.idle` ([`.opencode/plugins/openwiki-gate.ts`](../.opencode/plugins/openwiki-gate.ts)). Spawns the frontier model only when source actually changed. |
-| [`hooks/test_gate.sh`](../hooks/test_gate.sh) | Self-check for the gate's skip/run decisions. |
 | [`scripts/bin.cjs`](../scripts/bin.cjs) | The `wiki` CLI: `wiki view` (browser preview), `wiki install` / `wiki uninstall`. |
 | [`scripts/install.cjs`](../scripts/install.cjs) | The installer behind `wiki install`: symlink strategy and per-host session-notice routing. See [the wiki CLI](install-and-cli.md). |
 | [`scripts/hooks/`](../scripts/hooks) | The session-start notice the installer routes: `cc-session-start.cjs` (Claude Code `SessionStart` hook) and `wiki-context.cjs` (shared `wikiNotice()` detection, also imported by the pi extension). |
@@ -145,5 +143,3 @@ shallow wiki.
   tests, on every push and pull request.
 - **Step 3b script lookup** → the probe ladder in [`SKILL.md`](../.agents/skills/openwiki/SKILL.md).
   Add a path there whenever a new install layout appears.
-- **Auto-run gate** → [`hooks/openwiki-gate.sh`](../hooks/openwiki-gate.sh); run
-  `sh hooks/test_gate.sh` after any change to it (it exercises every skip/run branch).

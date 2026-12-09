@@ -17,7 +17,7 @@
     "src/agent/utils.ts": {
       "sha256": "d87ed9899cf23d7e45f4c849e231c3729c23ec15bf88f6a133b4fda9d5c347e5",
       "bytes": 35221,
-      "why": "git-evidence commands, getUpdateNoopStatus, and the .last-update.json shape used by commands/wiki.md and hooks/openwiki-gate.sh"
+      "why": "git-evidence commands, getUpdateNoopStatus, and the .last-update.json shape used by commands/wiki.md"
     },
     "src/agent/wiki-finalizer.ts": {
       "sha256": "9cdbee2c46c0df79c4138d799bbaf8cbfe7822509c108f3db2921029fe30b1aa",

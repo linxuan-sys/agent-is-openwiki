@@ -272,40 +272,11 @@ matter, index entries, and provenance like `index.md` and `log.md`. If a reposit
 instructions already reference OpenWiki, a run keeps those references accurate but does not
 edit them unless explicitly asked.
 
-## Auto-run via a session-end hook
+## Auto-run via a session-end hook (removed)
 
-To keep the wiki fresh automatically, a host hook can invoke the command headlessly. The naive
-version spawns a full frontier-model run **every turn** — even when nothing changed, it pays
-the model cost just to let Step 0 discover there's no work.
-
-[`hooks/openwiki-gate.sh`](../hooks/openwiki-gate.sh) fixes that by reproducing the Step 0 no-op
-check in **pure shell** (a few `git` commands, zero tokens) and spawning `claude` **only** when
-source actually changed since the recorded `gitHead`:
-
-```sh
-OPENWIKI_HOOK=1 setsid claude -p 'update the openwiki wiki for this repository' --permission-mode acceptEdits >/dev/null 2>&1 &
-```
-
-Its dirty-tree check strips both `openwiki/.last-update.json` and `openwiki/experience/`
-before deciding whether the tree is clean — the metadata file is rewritten by every run and
-the [experience layer](experience-layer.md) accumulates from agent sessions rather than from
-source, so neither is a reason to spawn a documentation run. It also carries the
-`OPENWIKI_HOOK=1` guard (the headless run fires its own `Stop` hook → the gate exits early to
-avoid infinite recursion) and detaches with `setsid` so it never blocks the session. Wired in
-the repository's own [`.claude/settings.json`](../.claude/settings.json) and
-[`.codex/hooks.json`](../.codex/hooks.json) (`Stop`, same JSON shape); opencode drives the
-same script through
-[`.opencode/plugins/openwiki-gate.ts`](../.opencode/plugins/openwiki-gate.ts) (`session.idle`,
-since opencode has no JSON hook array). All resolve `hooks/openwiki-gate.sh` relative to the
-project directory, so the wiring only fires in a repository that carries the script. The
-script's spawn line is `claude -p`; a Codex or opencode user swaps it for `codex exec` or
-`opencode run`. [`hooks/test_gate.sh`](../hooks/test_gate.sh) stubs `claude` and exercises
-every skip/run branch — run it after touching the gate.
-
-Note the distinction from [the wiki CLI](install-and-cli.md): the *gate* is repo-local
-session-end wiring that this repository carries for itself, while `wiki install` lays down
-*session-start* notices (Claude Code hook, pi extension) that only point the agent at an
-existing wiki. The two never interact.
+The repo-local gate (`hooks/openwiki-gate.sh` plus the CC/Codex/opencode hook wiring) was
+removed: background auto-updates are banned by the maintainer. Wiki runs happen only on an
+explicit user request; the Step 0 no-op check inside the skill still skips unchanged trees.
 
 ## Detecting upstream drift
 

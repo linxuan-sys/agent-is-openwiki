@@ -138,23 +138,10 @@ It lives in the single agent definition,
 host loads — and `scripts/test_finalize.py`'s `DOC_PAIR` points at that one path, so the
 test below fails if the sentence ever leaves it.
 
-## Guard 3 — the gate hook ignores observations
+## Guard 3 — the gate hook ignores observations (removed)
 
-`hooks/openwiki-gate.sh` decides whether a Stop hook should spawn a full wiki run, by asking
-whether the working tree is dirty. An uncommitted observation is a dirty tree, so without a
-filter, filing one candidate would spawn a frontier-model documentation run — which would find
-no source change to document, and whose planner would then be reasoning about a subtree it is
-forbidden to plan. The filter (`hooks/openwiki-gate.sh:23-25`) drops two paths:
-
-```sh
-dirty=$(git status --short --untracked-files=all \
-  | grep -v 'openwiki/\.last-update\.json$' \
-  | grep -v 'openwiki/experience/' || true)
-```
-
-`.last-update.json` is rewritten by every run; `experience/` is written by observe mode.
-Neither is a reason to regenerate documentation. `hooks/test_gate.sh:53-58` asserts both an
-untracked candidate and an untracked `decisions.md` produce `skip`.
+The gate hook no longer exists (background auto-updates are banned). The experience subtree
+is still excluded from planning and from the Step 0 dirty-tree check inside the skill.
 
 ## The on-disk contract
 
@@ -286,7 +273,6 @@ All in `scripts/test_finalize.py`:
 - **`TestShippedCopy`** (line 1191) asserts the finalizer shipped under
   `.agents/skills/openwiki/scripts/` matches `scripts/` — so a change to `EXCLUDED_DIRS` that is
   made in only one copy fails the suite.
-- **`hooks/test_gate.sh`** (lines 53-59) covers Guard 3 from outside Python.
 
 ## Where to extend it
 
