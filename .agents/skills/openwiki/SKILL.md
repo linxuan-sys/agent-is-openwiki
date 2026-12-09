@@ -126,8 +126,14 @@ metadata, run `git --no-pager log --max-count=20 --name-status --oneline` for
 orientation instead. History is a discipline, not a prescribed block: read it when it
 helps establish context; skip it when it does not.
 
-If this is not a git repository, degrade gracefully: use filesystem timestamps, source
-inspection, and existing docs to infer what changed.
+If the working directory is not a git repository, create one instead of degrading:
+run `git init -q`, then
+`git add -A -- . ':!.env' ':!.env.*' ':!*credential*' ':!*secret*'` and
+`git commit -q -m "chore: baseline commit for openwiki"`. This guarantees a HEAD
+baseline for incremental updates now and on every later run, even if the user adds
+their own commits afterwards. Never fall back to timestamp guessing. If the `git`
+binary itself is unavailable, stop and tell the user rather than writing a wiki
+without a baseline.
 
 Keep the assembled output as the **Git change summary** referenced by the planner in
 Step 3.
