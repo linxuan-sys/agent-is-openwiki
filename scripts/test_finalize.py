@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Tests for openwiki-finalize.py. Run: python3 scripts/test_finalize.py"""
 import json
+import hashlib
 import os
 import pathlib
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -1366,6 +1368,561 @@ class TestDocClaims(unittest.TestCase):
                 self.assertIn(
                     "never include a page under it in the plan", text
                 )
+
+
+class ClaimsWiki(TempWiki):
+    """Shared fixture for the claims gate: a repo root with a source tree and
+    a sqlite claim ledger (.openwiki-claims.db) beside the wiki."""
+
+    PAGE = '---\ntype: Reference\n---\n\n# A\n\nBody.\n'
+
+    def source(self, rel, text):
+        p = self.tmp / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def ledger(self, page_id, claims):
+        """Seed rows directly so a fixture can pick any status or shape."""
+        path = finalize.claims_db_path(self.wiki)
+        db = sqlite3.connect(path)
+        try:
+            for statement in finalize._CLAIMS_SCHEMA:
+                db.execute(statement)
+            for c in claims:
+                db.execute(
+                    "INSERT OR REPLACE INTO claims "
+                    "(page_id, id, statement, evidence, status) VALUES (?, ?, ?, ?, ?)",
+                    (page_id, c["id"], c.get("statement", ""),
+                     json.dumps(c.get("evidence", [])), c.get("status", "current")))
+            db.commit()
+        finally:
+            db.close()
+        return path
+
+    def claim(self, cid="c1", evidence=None, status="current", **extra):
+        record = {
+            "id": cid,
+            "statement": "A thing that does stuff.",
+            "evidence": ["repo://src/a.py#L1-L2"] if evidence is None else evidence,
+            "status": status,
+        }
+        record.update(extra)
+        return record
+
+    def statuses(self, page_id="a"):
+        return [r[3] for r in self.rows(page_id)]
+
+    def rows(self, page_id="a"):
+        db = sqlite3.connect(finalize.claims_db_path(self.wiki))
+        try:
+            return db.execute(
+                "SELECT id, statement, evidence, status FROM claims "
+                "WHERE page_id = ? ORDER BY id", (page_id,)).fetchall()
+        finally:
+            db.close()
+
+    def source_hashes(self):
+        db = sqlite3.connect(finalize.claims_db_path(self.wiki))
+        try:
+            return dict(db.execute("SELECT path, sha FROM source_hashes"))
+        finally:
+            db.close()
+
+    def snapshot(self):
+        """The --snapshot window: page state plus the evidence sha baseline."""
+        finalize.write_state(self.wiki)
+        finalize.refresh_source_hashes(self.wiki)
+
+    def run_pass(self):
+        return finalize.pass_claims(self.wiki)
+
+
+class TestClaims(ClaimsWiki):
+    def test_missing_evidence_file_marks_stale_and_annotates_the_page(self):
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim(evidence=["repo://src/gone.py#L1-L2"])])
+        self.snapshot()
+        self.run_pass()
+        out = p.read_text(encoding="utf-8")
+        self.assertIn(
+            "<!-- openwiki: stale claim c1: evidence file not found: src/gone.py -->", out)
+        self.assertIn("# A", out)                      # prose preserved
+        self.assertTrue(out.rstrip().endswith("-->"))  # marker at the body end
+        self.assertEqual(self.statuses(), ["stale"])
+
+    def test_line_range_out_of_bounds_marks_stale(self):
+        self.source("src/a.py", "one\ntwo\n")
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim(evidence=["repo://src/a.py#L10-L20"])])
+        self.snapshot()
+        self.run_pass()
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("evidence line range out of bounds: src/a.py#L10-L20", out)
+        self.assertIn("(file has 2 lines)", out)
+        self.assertEqual(self.statuses(), ["stale"])
+
+    def test_source_changed_after_snapshot_marks_stale(self):
+        self.source("src/a.py", "one\ntwo\n")
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim()])
+        self.snapshot()
+        self.source("src/a.py", "one\ntwo\nthree\n")  # range still valid, sha differs
+        self.run_pass()
+        self.assertIn("evidence source changed: src/a.py", p.read_text(encoding="utf-8"))
+        self.assertEqual(self.statuses(), ["stale"])
+
+    def test_verified_evidence_leaves_page_and_ledger_byte_identical(self):
+        self.source("src/a.py", "one\ntwo\n")
+        p = self.write("a.md", self.PAGE)
+        ledger = self.ledger("a", [self.claim()])
+        self.snapshot()
+        before_page, before_ledger = p.read_bytes(), ledger.read_bytes()
+        self.assertEqual(self.run_pass(), [])
+        self.assertEqual(p.read_bytes(), before_page)
+        self.assertEqual(ledger.read_bytes(), before_ledger)
+        self.assertEqual(self.statuses(), ["current"])
+
+    def test_stale_claim_restores_to_current_and_removes_the_marker(self):
+        self.source("src/a.py", "one\ntwo\n")
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim()])
+        self.snapshot()
+        self.source("src/a.py", "drifted\n")
+        self.run_pass()
+        self.assertIn("openwiki: stale claim c1", p.read_text(encoding="utf-8"))
+
+        self.source("src/a.py", "one\ntwo\n")
+        self.snapshot()
+        self.run_pass()
+        self.assertEqual(p.read_text(encoding="utf-8"), self.PAGE)  # exact round trip
+        self.assertEqual(self.statuses(), ["current"])
+
+    def test_second_run_does_not_duplicate_the_marker(self):
+        p = self.write("a.md", self.PAGE)
+        ledger = self.ledger("a", [self.claim(evidence=["repo://src/gone.py"])])
+        self.snapshot()
+        self.run_pass()
+        first_page, first_ledger = p.read_bytes(), ledger.read_bytes()
+        self.assertEqual(first_page.count(b"openwiki: stale claim c1"), 1)
+        self.run_pass()
+        self.assertEqual(p.read_bytes(), first_page)
+        self.assertEqual(ledger.read_bytes(), first_ledger)
+
+    def test_two_claims_get_one_marker_each(self):
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [
+            self.claim("c1", evidence=["repo://src/gone.py"]),
+            self.claim("c2", evidence=["repo://src/also-gone.py"]),
+        ])
+        self.snapshot()
+        self.run_pass()
+        out = p.read_text(encoding="utf-8")
+        self.assertEqual(out.count("openwiki: stale claim"), 2)
+        self.assertIn("stale claim c1:", out)
+        self.assertIn("stale claim c2:", out)
+        self.assertEqual(self.statuses(), ["stale", "stale"])
+
+    def test_no_ledger_database_skips_the_gate_entirely(self):
+        p = self.write("a.md", self.PAGE)
+        finalize.write_state(self.wiki)
+        state = finalize.state_path_for(self.wiki)
+        before_page, before_state = p.read_bytes(), state.read_bytes()
+        self.assertEqual(self.run_pass(), [])
+        self.assertEqual(p.read_bytes(), before_page)
+        self.assertEqual(state.read_bytes(), before_state)
+        self.assertNotIn("sourceHashes", before_state.decode("utf-8"))
+        self.assertFalse(finalize.claims_db_path(self.wiki).exists())
+
+    def test_snapshot_records_source_hashes_in_the_ledger(self):
+        self.source("src/a.py", "one\ntwo\n")
+        self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim()])
+        self.snapshot()
+        entries = json.loads(
+            finalize.state_path_for(self.wiki).read_text(encoding="utf-8"))
+        self.assertEqual([e["page"] for e in entries], ["a.md"])
+        self.assertNotIn("sourceHashes", json.dumps(entries))
+        self.assertEqual(self.source_hashes(),
+                         {"src/a.py": hashlib.sha256(b"one\ntwo\n").hexdigest()})
+
+    def test_snapshot_only_hashes_cited_sources(self):
+        self.source("src/a.py", "one\ntwo\n")
+        self.source("src/uncited.py", "ignored\n")
+        self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim()])
+        self.snapshot()
+        self.assertEqual(list(self.source_hashes()), ["src/a.py"])
+
+    def test_nested_page_uses_the_double_underscore_ledger_name(self):
+        p = self.write("arch/overview.md", self.PAGE)
+        self.ledger("arch__overview", [self.claim(evidence=["repo://src/gone.py"])])
+        self.snapshot()
+        self.run_pass()
+        self.assertIn("openwiki: stale claim c1", p.read_text(encoding="utf-8"))
+        self.assertEqual(self.statuses("arch__overview"), ["stale"])
+
+    def test_non_repo_evidence_is_left_unchecked(self):
+        self.source("src/a.py", "one\ntwo\n")
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim(evidence=[
+            "https://example.com/spec", "repo://src/a.py#L1-L2"])])
+        self.snapshot()
+        self.assertEqual(self.run_pass(), [])
+        self.assertNotIn("openwiki: stale claim", p.read_text(encoding="utf-8"))
+
+    def test_evidence_escaping_the_repository_is_stale(self):
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim(evidence=["repo://../secret.py#L1-L2"])])
+        self.snapshot()
+        self.run_pass()
+        self.assertIn("evidence escapes repository: ../secret.py",
+                      p.read_text(encoding="utf-8"))
+        self.assertEqual(self.statuses(), ["stale"])
+
+    def test_stale_without_a_baseline_is_not_restored(self):
+        """finalize consumes the state file, so a repeat run has no sha
+        baseline. It must not 'confirm' a claim it cannot verify."""
+        self.source("src/a.py", "one\ntwo\n")
+        marker = "<!-- openwiki: stale claim c1: evidence source changed: src/a.py -->\n"
+        p = self.write("a.md", self.PAGE + marker)
+        self.ledger("a", [self.claim(status="stale")])
+        before = p.read_bytes()
+        self.run_pass()  # no snapshot: nothing to compare against
+        self.assertEqual(p.read_bytes(), before)
+        self.assertEqual(self.statuses(), ["stale"])
+
+    def test_reserved_pages_are_not_claim_reconciled(self):
+        p = self.write("index.md", "# Index\n")
+        self.ledger("index", [self.claim(evidence=["repo://src/gone.py"])])
+        self.snapshot()
+        self.run_pass()
+        self.assertNotIn("openwiki: stale claim", p.read_text(encoding="utf-8"))
+
+    def test_malformed_ledgers_never_break_the_pass(self):
+        """Rule 1: a hand-authored ledger with the wrong shape costs that
+        claim its check, not the whole finalize run."""
+        p = self.write("a.md", self.PAGE)
+        db_path = finalize.claims_db_path(self.wiki)
+        db_path.write_bytes(b"this is not a sqlite database at all")
+        self.snapshot()
+        self.assertEqual(self.run_pass(), [])
+        self.assertEqual(p.read_text(encoding="utf-8"), self.PAGE)
+        db_path.unlink()
+        self.ledger("a", [
+            self.claim("c1", evidence="{not json"),
+            self.claim("c2", evidence=7),
+        ])
+        self.assertEqual(self.run_pass(), [])
+        self.assertEqual(p.read_text(encoding="utf-8"), self.PAGE)
+
+    def test_crlf_page_keeps_crlf_and_converges(self):
+        self.source("src/a.py", "one\ntwo\n")
+        original = "---\r\ntype: Reference\r\n---\r\n\r\n# A\r\n\r\nBody.\r\n"
+        p = self.write("a.md", original)
+        self.ledger("a", [self.claim()])
+        self.snapshot()
+        self.source("src/a.py", "drifted\r\n")
+        self.run_pass()
+        with open(p, encoding="utf-8", newline="") as f:
+            first = f.read()
+        self.assertIn("openwiki: stale claim c1", first)
+        self.assertNotIn("\n", first.replace("\r\n", ""))  # no bare LF snuck in
+        self.run_pass()
+        with open(p, encoding="utf-8", newline="") as f:
+            self.assertEqual(f.read(), first)
+
+
+class TestClaimsSubmit(ClaimsWiki):
+    def test_id_less_claims_get_sequential_ids(self):
+        summary = finalize.claims_submit(self.wiki, "a", {"claims": [
+            {"statement": "one", "evidence": ["repo://src/a.py"]},
+            {"statement": "two", "evidence": []},
+        ]})
+        self.assertEqual(summary["added"], 2)
+        self.assertEqual(summary["created"], ["c1", "c2"])
+        self.assertEqual([r[0] for r in self.rows()], ["c1", "c2"])
+        again = finalize.claims_submit(self.wiki, "a", {"claims": [
+            {"statement": "three", "evidence": []}]})
+        self.assertEqual(again["created"], ["c3"])
+
+    def test_revision_overwrites_only_the_named_claim(self):
+        self.ledger("a", [
+            self.claim("c1", evidence=["repo://src/gone.py"]),
+            self.claim("c2", evidence=["repo://src/keep.py"], status="stale"),
+        ])
+        summary = finalize.claims_submit(self.wiki, "a", {"claims": [
+            {"id": "c1", "statement": "revised", "evidence": ["repo://src/a.py"]}]})
+        self.assertEqual(summary["revised"], 1)
+        self.assertEqual(summary["added"], 0)
+        rows = {r[0]: r for r in self.rows()}
+        self.assertEqual(rows["c1"][1], "revised")
+        self.assertEqual(rows["c1"][3], "current")
+        self.assertEqual(rows["c2"][1], "A thing that does stuff.")
+        self.assertEqual(rows["c2"][3], "stale")  # unnamed row untouched
+
+    def test_confirmed_flips_stale_to_current_and_retracted_deletes(self):
+        self.ledger("a", [
+            self.claim("c1", status="stale"),
+            self.claim("c2", status="stale"),
+            self.claim("c3"),
+        ])
+        summary = finalize.claims_submit(self.wiki, "a", {
+            "confirmedClaimIds": ["c1"], "retractedClaimIds": ["c2"]})
+        self.assertEqual(summary["confirmed"], 1)
+        self.assertEqual(summary["retracted"], 1)
+        rows = {r[0]: r[3] for r in self.rows()}
+        self.assertEqual(rows, {"c1": "current", "c3": "current"})
+
+    def test_submit_creates_the_ledger_but_pass_never_does(self):
+        self.assertFalse(finalize.claims_db_path(self.wiki).exists())
+        self.assertEqual(self.run_pass(), [])
+        self.assertFalse(finalize.claims_db_path(self.wiki).exists())
+        finalize.claims_submit(self.wiki, "a", {"claims": [
+            {"statement": "s", "evidence": []}]})
+        self.assertTrue(finalize.claims_db_path(self.wiki).exists())
+
+    def test_cli_summary_and_created_ids(self):
+        payload = self.tmp / "payload.json"
+        payload.write_text(json.dumps({"claims": [
+            {"statement": "s", "evidence": ["repo://src/a.py"]}]}), encoding="utf-8")
+        script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
+        result = subprocess.run(
+            [sys.executable, str(script), "claims-submit", "a", str(payload),
+             "--wiki", str(self.wiki)],
+            capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("claims-submit a: 1 new, 0 revised, 0 confirmed, 0 retracted",
+                      result.stdout)
+        self.assertIn("+ c1", result.stdout)
+
+
+class TestIssues(ClaimsWiki):
+    def _issues(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = finalize.print_issues(self.wiki)
+        return code, buf.getvalue()
+
+    def test_no_ledger_prints_none(self):
+        code, out = self._issues()
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "- (none)")
+
+    def test_stale_rows_print_in_the_planner_format(self):
+        self.ledger("a", [
+            self.claim("c1", evidence=["repo://src/a.py#L1-L2"], status="stale"),
+            self.claim("c2"),
+        ])
+        code, out = self._issues()
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(),
+                         "- a: c1 (stale) -> repo://src/a.py#L1-L2")
+
+
+class TestMermaidLint(TempWiki):
+    def page(self, diagram, lang="mermaid", fence="```"):
+        return self.write("a.md",
+                          "---\ntype: Reference\n---\n\n# A\n\n"
+                          "%s%s\n%s\n%s\n" % (fence, lang, diagram, fence))
+
+    def test_valid_flowchart_is_untouched(self):
+        p = self.page("flowchart TD\n  A[Start] --> B{Ready?}\n  B -->|yes| C[Go]")
+        before = p.read_bytes()
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_bare_node_declaration_and_styling_are_not_edges(self):
+        p = self.page("flowchart TD\n  A[Start]\n  B((Circle))\n"
+                      "  style A fill:#f9f\n  subgraph one\n  C --> D\n  end")
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_every_mermaid_edge_shape_is_accepted(self):
+        for edge in ("-->", "---", "-.->", "==>", "===", "--x", "--o",
+                     "<-->", "-.-"):
+            p = self.page("flowchart TD\n  A %s B" % edge)
+            self.assertEqual(finalize.pass_mermaid(self.wiki), [],
+                             "edge %r was degraded" % edge)
+            self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_labelled_dotted_edge_is_accepted(self):
+        p = self.page("flowchart TD\n  A -. retry .-> B")
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_edgeless_statement_still_degrades_after_widening(self):
+        p = self.page("flowchart TD\n  A -- B")
+        finalize.pass_mermaid(self.wiki)
+        self.assertIn("```text", p.read_text(encoding="utf-8"))
+
+    def test_quoted_brackets_are_ignored(self):
+        p = self.page('flowchart TD\n  A["label (with parens) [and brackets]"] --> B')
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_unknown_diagram_type_degrades_to_text(self):
+        p = self.page("flowchartt TD\n  A --> B")
+        finalize.pass_mermaid(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("```text\nflowchartt TD", out)
+        self.assertNotIn("```mermaid", out)
+        self.assertIn("<!-- openwiki: mermaid parse failed: unknown diagram type: flowchartt -->",
+                      out)
+        self.assertIn("A --> B", out)  # content preserved
+
+    def test_unbalanced_bracket_degrades(self):
+        p = self.page("flowchart TD\n  A[Start --> B")
+        finalize.pass_mermaid(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("```text", out)
+        self.assertIn("unbalanced brackets at diagram line 2", out)
+
+    def test_sequence_message_without_an_arrow_degrades(self):
+        p = self.page("sequenceDiagram\n  participant A\n  A B: hello")
+        finalize.pass_mermaid(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("```text", out)
+        self.assertIn("sequence message without an arrow at diagram line 3", out)
+
+    def test_sequence_arrows_and_keywords_pass(self):
+        p = self.page("sequenceDiagram\n  participant A\n  A->>B: hi\n"
+                      "  B-->>A: yo\n  Note over A: don't panic\n  loop retry\n"
+                      "  A->B: again\n  end")
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_flowchart_statement_without_an_edge_degrades(self):
+        p = self.page("flowchart TD\n  A -- B")
+        finalize.pass_mermaid(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("```text", out)
+        self.assertIn("flowchart statement without an edge at diagram line 2", out)
+
+    def test_empty_fence_degrades(self):
+        p = self.page("")
+        finalize.pass_mermaid(self.wiki)
+        self.assertIn("mermaid parse failed: empty diagram", p.read_text(encoding="utf-8"))
+
+    def test_block_braces_and_er_cardinality_are_not_flagged(self):
+        p = self.page("classDiagram\n  class Animal {\n    +int age\n  }")
+        q = self.write("b.md", "---\ntype: Reference\n---\n\n# B\n\n"
+                               "```mermaid\nerDiagram\n  CUSTOMER ||--o{ ORDER : places\n```\n")
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+        self.assertIn("```mermaid", q.read_text(encoding="utf-8"))
+
+    def test_degrade_is_idempotent(self):
+        p = self.page("flowchart TD\n  A -- B")
+        finalize.pass_mermaid(self.wiki)
+        first = p.read_bytes()
+        self.assertEqual(first.count(b"mermaid parse failed"), 1)
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertEqual(p.read_bytes(), first)
+
+    def test_text_fence_with_marker_is_left_for_the_worker(self):
+        marker = "<!-- openwiki: mermaid parse failed: unknown diagram type: nope -->"
+        p = self.write("a.md", "---\ntype: Reference\n---\n\n# A\n\n%s\n```text\nnope\n```\n"
+                       % marker)
+        before = p.read_bytes()
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_tilde_fence_degrades_keeping_tildes(self):
+        p = self.page("flowchart TD\n  A -- B", fence="~~~")
+        finalize.pass_mermaid(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("~~~text", out)
+        self.assertNotIn("~~~mermaid", out)
+        self.assertIn("mermaid parse failed", out)
+
+    def test_mermaid_looking_fence_inside_a_text_fence_is_content(self):
+        p = self.write("a.md", "# A\n\n```text\n```mermaid\nflowchart TD\n  A -- B\n```\n")
+        before = p.read_bytes()
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_only_the_failing_fence_degrades(self):
+        p = self.write("a.md", "# A\n\n```mermaid\nflowchart TD\n  A --> B\n```\n\n"
+                               "```mermaid\nflowchart TD\n  A -- B\n```\n")
+        finalize.pass_mermaid(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertEqual(out.count("```mermaid"), 1)
+        self.assertEqual(out.count("```text"), 1)
+        self.assertEqual(out.count("mermaid parse failed"), 1)
+
+    def test_crlf_page_keeps_crlf_and_converges(self):
+        p = self.write("a.md", "---\r\ntype: Reference\r\n---\r\n\r\n# A\r\n\r\n"
+                               "```mermaid\r\nflowchart TD\r\n  A -- B\r\n```\r\n")
+        finalize.pass_mermaid(self.wiki)
+        with open(p, encoding="utf-8", newline="") as f:
+            first = f.read()
+        self.assertIn("```text", first)
+        self.assertNotIn("\n", first.replace("\r\n", ""))
+        finalize.pass_mermaid(self.wiki)
+        with open(p, encoding="utf-8", newline="") as f:
+            self.assertEqual(f.read(), first)
+
+
+class TestGatesEndToEnd(TempWiki):
+    """Both gates run inside the snapshot window, so a second full run must be
+    a true no-op -- the same contract every other pass keeps."""
+
+    def run_cli(self, *extra):
+        script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
+        return subprocess.run(
+            [sys.executable, str(script)] + list(extra) + [str(self.wiki)],
+            capture_output=True, text=True, timeout=10,
+        )
+
+    def snapshot_bytes(self):
+        result = {}
+        for p in sorted(self.tmp.rglob("*")):
+            if p.is_file() and p.suffix in (".md", ".json") and p.name != ".openwiki-run.json":
+                result[str(p.relative_to(self.tmp))] = p.read_bytes()
+        return result
+
+    def test_claims_and_mermaid_gates_converge_to_a_no_op(self):
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "a.py").write_text("one\ntwo\n", encoding="utf-8")
+        finalize.claims_submit(self.wiki, "a", {"claims": [{
+            "id": "c1", "statement": "A thing.",
+            "evidence": ["repo://src/a.py#L10-L20"]}]})
+        self.write("a.md", "# A\n\n```mermaid\nflowchart TD\n  A -- B\n```\n")
+
+        first = self.run_cli("--snapshot")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        fin = self.run_cli()
+        self.assertEqual(fin.returncode, 0, fin.stderr)
+        self.assertIn("claims 2, mermaid 1", fin.stdout)  # page + ledger, one fence
+        after_one = self.snapshot_bytes()
+        self.assertIn("openwiki: stale claim c1",
+                      after_one["openwiki/a.md"].decode("utf-8"))
+        self.assertIn("```text", after_one["openwiki/a.md"].decode("utf-8"))
+
+        snap = self.run_cli("--snapshot")
+        self.assertEqual(snap.returncode, 0, snap.stderr)
+        second = self.run_cli()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn("indexes 0, links 0, provenance 0", second.stdout)
+        self.assertIn("claims 0, mermaid 0", second.stdout)
+        self.assertEqual(self.snapshot_bytes(), after_one)
+        self.assertFalse((self.tmp / ".openwiki-run.json").exists())
+
+    def test_wiki_without_ledgers_or_mermaid_is_unchanged_by_the_gates(self):
+        self.write("a.md", "# A\n\nBody.\n")
+        self.assertEqual(self.run_cli("--snapshot").returncode, 0)
+        first = self.run_cli()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("claims 0, mermaid 0", first.stdout)
+        after_one = self.snapshot_bytes()
+        self.assertEqual(self.run_cli("--snapshot").returncode, 0)
+        second = self.run_cli()
+        self.assertIn("indexes 0, links 0, provenance 0", second.stdout)
+        self.assertEqual(self.snapshot_bytes(), after_one)
 
 
 if __name__ == "__main__":

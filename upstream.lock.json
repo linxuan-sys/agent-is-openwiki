@@ -1,22 +1,22 @@
 {
   "upstream": "langchain-ai/openwiki",
-  "trackedRef": "v0.5.0",
-  "trackedVersion": "0.5.0",
+  "trackedRef": "v0.9.0",
+  "trackedVersion": "0.9.0",
   "comment": "The upstream files this port reproduces, hashed at trackedRef. Regenerate with: sh scripts/check-upstream-drift.sh --update. A file recorded as GONE does not exist at trackedRef; it is listed because the port must eventually cover it.",
   "files": {
     "src/agent/index.ts": {
-      "sha256": "cac9867a6f3bc76e19108fb91c7f44d8bc4e957cfe0712571b55653a11dea181",
-      "bytes": 68741,
+      "sha256": "5afef55f7f9f3d3ddc2ed8f57338f9557a4e5826502236186e2ae3cab915c1e7",
+      "bytes": 83761,
       "why": "the run lifecycle: snapshot before, no-op decision, metadata write after"
     },
     "src/agent/repository-prompts.ts": {
-      "sha256": "82814e5b5071c1af1221b95f8c6e1e5111e90d7d78932b90c4b1ac4262ee77b0",
-      "bytes": 9463,
+      "sha256": "74368d800d5fd3c49a35e7f209e407d0439ff6876cd913b5fc1df352eb285c1a",
+      "bytes": 11820,
       "why": "createRepositoryPlannerPrompt and createRepositoryPagePrompt, reproduced in commands/wiki.md Step 3 and SKILL.md"
     },
     "src/agent/utils.ts": {
-      "sha256": "952e943a0d9e61469768640aaa050e23f1869fbedcf032c8796c17bae11ae65d",
-      "bytes": 29960,
+      "sha256": "d87ed9899cf23d7e45f4c849e231c3729c23ec15bf88f6a133b4fda9d5c347e5",
+      "bytes": 35221,
       "why": "git-evidence commands, getUpdateNoopStatus, and the .last-update.json shape used by commands/wiki.md and hooks/openwiki-gate.sh"
     },
     "src/agent/wiki-finalizer.ts": {
@@ -25,13 +25,13 @@
       "why": "prepareWikiForAuthoring / finalizeWikiArtifacts lifecycle, reproduced by the two modes of scripts/openwiki-finalize.py"
     },
     "src/agent/wiki-link-validator.ts": {
-      "sha256": "a7ce8b2be38594c14d13f926f3bfcc807443c14e08715e9dfc8019bcd3abbfd7",
-      "bytes": 14536,
+      "sha256": "6b048b296266b7fc27060bdc62a9e85a18773e40a92f8025cf42ded8fee1d77d",
+      "bytes": 17992,
       "why": "validateWikiInternalLinks, reproduced by pass 3 of scripts/openwiki-finalize.py (tracked late — the v0.3.3 lock omitted it)"
     },
     "src/okf/frontmatter.ts": {
-      "sha256": "a8241b4c597d8df901202eebb409006937856c7be8e95c14287de77930a6933e",
-      "bytes": 26282,
+      "sha256": "0cf337b99a7ad4bb43066b9eaaa82bc579b7546141cc7d0db8fef91efaa1c8b2",
+      "bytes": 26788,
       "why": "OKF front matter validation and deriveMinimalFrontmatter, reproduced by pass 1 of scripts/openwiki-finalize.py"
     },
     "src/okf/generated-provenance.ts": {
@@ -40,8 +40,8 @@
       "why": "body-hash snapshot and generated-event reconciliation, reproduced by the provenance pass of scripts/openwiki-finalize.py"
     },
     "src/okf/index-sync.ts": {
-      "sha256": "67d43ef8ea85eaf9b115e067ec2f3076462c7063cd57804d87ef483b38f57db1",
-      "bytes": 9502,
+      "sha256": "d502542f80582d71899554bd3aee8dc157fd925c1a64ceb0ebc425ce262d7379",
+      "bytes": 10907,
       "why": "synchronizeWikiIndexes, reproduced by pass 2 of scripts/openwiki-finalize.py"
     }
   },

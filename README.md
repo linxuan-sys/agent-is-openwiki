@@ -30,6 +30,24 @@ Point it at a repository and it writes human- and agent-friendly Markdown docume
 workflows, operations, …). It grounds every claim in source files, existing docs, and git
 history — and on later runs it updates only what actually changed.
 
+## Install — npm package (skill + preview, zero runtime deps)
+
+`agent-is-openwiki` ships the same skill and finalizer as an npm package with **no runtime
+dependencies** (Node builtins + `python3` standard library, including `sqlite3`):
+
+```bash
+npm i -g agent-is-openwiki          # or: npx agent-is-openwiki install
+openwiki-view install               # copies SKILL.md + scripts into ~/.claude/skills and ~/.agents/skills
+openwiki-view openwiki              # preview the wiki in your browser (built-in visualizer)
+```
+
+The package installs **no slash commands**: your coding agent discovers `SKILL.md` as a
+skill and calls `scripts/openwiki-finalize.py` from the installed directory. The single
+`openwiki-view` command doubles as the browser preview (force graph, live reload,
+mermaid, light/dark), so humans can read what the agent wrote. `install --project` scopes
+to the current repo; `--dir NAME` installs beside an existing `openwiki` skill instead of
+overwriting it; `uninstall` removes only what it installed.
+
 ## Install — any agent, one command
 
 This repo doubles as a [skills](https://github.com/vercel-labs/skills) source: the CLI discovers
@@ -290,14 +308,25 @@ cover a swapped spawn line.
 
 ## Fidelity to upstream
 
-**Tracked against upstream `v0.5.0`, repository output mode.** The reproduced surface is the
-repository planner and per-page worker prompts (`src/agent/repository-prompts.ts`), the run
-lifecycle (`src/agent/index.ts`), the prepare/finalize harness (`src/agent/wiki-finalizer.ts`),
-link validation (`src/agent/wiki-link-validator.ts`), the git evidence, no-op, and metadata
-logic (`src/agent/utils.ts`), and the OKF machinery (`src/okf/frontmatter.ts`,
-`src/okf/index-sync.ts`, `src/okf/generated-provenance.ts`). Prompt text is extracted from
-upstream with [`scripts/extract-upstream-prompt.py`](scripts/extract-upstream-prompt.py)
+**Tracked against upstream `v0.9.0`, repository output mode** (this port ships as `0.9.1`).
+The reproduced surface is the repository planner and per-page worker prompts
+(`src/agent/repository-prompts.ts`), the claims substance/reconciliation guidance
+(`src/claims/guidance.ts`), the language/diagram/link/OKF discipline blocks
+(`src/agent/prompt.ts`), the run lifecycle (`src/agent/index.ts`), the prepare/finalize
+harness (`src/agent/wiki-finalizer.ts`), link validation (`src/agent/wiki-link-validator.ts`),
+the git evidence, no-op, and metadata logic (`src/agent/utils.ts`), and the OKF machinery
+(`src/okf/frontmatter.ts`, `src/okf/index-sync.ts`, `src/okf/generated-provenance.ts`).
+Prompt text is extracted from upstream with
+[`scripts/extract-upstream-prompt.py`](scripts/extract-upstream-prompt.py)
 rather than retyped, so transcription drift is not possible.
+
+**Covered as zero-dependency approximations:** the claims store becomes a sqlite3 ledger
+(`.openwiki-claims.db`, python standard library) with sparse `claims-submit` reconciliation
+and stale-evidence repair comments — evidence hashes are machine-checked, but upstream's
+full evidence resolver is not reproduced; mermaid parse-validation becomes a structural
+fence lint that degrades failed fences to ```text with a repair comment; the durable page
+queue becomes `.openwiki-plan.json` plus per-page update windows; `--language` becomes
+user-request / `.last-update.json` resolution written back on every run.
 
 **Deliberately not covered**, and recorded as such in
 [`upstream.lock.json`](upstream.lock.json):
@@ -306,11 +335,7 @@ rather than retyped, so transcription drift is not possible.
 |---|---|
 | `src/agent/prompts/personal.ts` | The personal-wiki output mode (`outputMode: "local-wiki"`). A different product from documenting a repository. |
 | `CODE_SYSTEM_PROMPTS.chat` | Interactive chat. This port auto-routes between `init` and `update`; a plugin slash command is always namespaced. |
-| `--language` | No slash-command equivalent, so `language` is omitted from run metadata rather than faked. |
 | `translation-middleware.ts`, `skills.ts`, `crash-guard.ts`, `vertex-surface.ts`, `openai-chatgpt-oauth.ts` | Harness plumbing the host already provides. |
-| `src/claims/*`, `src/okf/claim-sources.ts`, `src/okf/claims-verification.ts` | Grounded claims with machine verification. A prompt-only port cannot provide a claims store or evidence resolvers, so workers write pages directly. |
-| `src/generation/*` | Durable resumable page jobs. The port runs in one session; update planning uses the last recorded `gitHead` as its only window. |
-| `src/mermaid/*` | Mermaid fence parse-validation. Python's standard library cannot parse mermaid, and the v0.5.0 repository prompts carry no diagram discipline to lose. |
 | `src/integrations/*` | Upstream's own coding-agent installer. This port *is* the alternative distribution. |
 
 **Removed upstream, removed here.** The `skeleton_critic.ts` and `wiki_qa_subagents.ts`
@@ -389,11 +414,18 @@ fallback, and LangSmith tracing (Claude Code transcripts cover debugging).
 .claude-plugin/
   plugin.json        # Claude Code plugin manifest
   marketplace.json   # single-plugin marketplace (source: ./)
+package.json         # npm: agent-is-openwiki (bin: openwiki-view), zero runtime deps
 commands/
   wiki.md            # Claude Code slash command (system prompt + git + idempotence)
 .agents/skills/
   openwiki/SKILL.md  # skill for Codex AND opencode (same agent, shell tool vocabulary)
   openwiki/scripts/openwiki-finalize.py  # byte-identical twin of scripts/, so the skill installs complete
+scripts/
+  bin.cjs            # the one command: preview dispatcher + install/uninstall
+  install.cjs        # copies skill + finalizer into host skill dirs (node builtins only)
+view/
+  src/               # the browser visualizer (TypeScript, node builtins only)
+  dist/              # built by prepublishOnly; shipped in the npm tarball
 .codex/
   hooks.json         # Codex Stop hook → the gate (this repo only)
 .opencode/

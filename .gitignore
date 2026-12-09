@@ -8,3 +8,7 @@ build/
 
 # Python bytecode from scripts/test_finalize.py runs
 __pycache__/
+
+# npm package build inputs/outputs (view/dist is rebuilt by prepublishOnly)
+node_modules/
+view/dist/

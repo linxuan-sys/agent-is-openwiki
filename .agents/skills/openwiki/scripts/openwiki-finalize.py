@@ -4,7 +4,10 @@
 Upstream OpenWiki does this work in harness code: src/okf/frontmatter.ts
 (front matter), src/okf/index-sync.ts (directory indexes), and
 src/agent/wiki-link-validator.ts (link integrity). This port has no runtime, so
-the same work runs here as an explicit command step.
+the same work runs here as an explicit command step. Two more upstream harness
+gates are approximated the same way: claims evidence reconciliation against the
+.openwiki-claims.db ledger (pass_claims) and a structural mermaid lint
+(pass_mermaid) -- neither parses anything for real, both only annotate.
 
 Two rules govern everything below:
 
@@ -20,6 +23,7 @@ import hashlib
 import json
 import pathlib
 import re
+import sqlite3
 import sys
 import urllib.parse
 
@@ -37,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match .claude-plugin/plugin.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -494,26 +498,23 @@ def headings(text):
 _MARKER_LINE_RE = re.compile(r"^[ \t]*<!--\s*%s[^\n]*?-->\r?$" % re.escape(MARKER_PREFIX))
 
 
-def strip_markers_from_body(body):
-    """Remove previously written markers from a body, but only outside fences.
+def _drop_marker_lines(lines, marker_res):
+    """Drop full-line markers matching any of marker_res, outside fences only.
 
     A marker-shaped HTML comment inside a fenced code block is content (e.g. a
     page documenting the marker format itself), not a stale annotation, and
     must survive untouched. Every real marker occupies a full line of its own
-    (see pass_links), so removal is line-based: drop lines that match the
-    marker pattern and are not currently inside a fence, using the same
-    fence-tracking rule as the link-scanning pass below (a fence closes only
-    with the character that opened it).
+    (see pass_links), so removal is line-based, using the same fence-tracking
+    rule as the link-scanning pass below (a fence closes only with the
+    character that opened it).
     """
     fence_char = None
-    had_markers = False
     kept = []
-    for line in body.split("\n"):
+    for line in lines:
         stripped = line.lstrip()
         is_fence_delim = stripped.startswith("```") or stripped.startswith("~~~")
 
-        if fence_char is None and _MARKER_LINE_RE.match(line):
-            had_markers = True
+        if fence_char is None and any(rx.match(line) for rx in marker_res):
             continue
 
         kept.append(line)
@@ -525,7 +526,15 @@ def strip_markers_from_body(body):
             elif fence_type[0] == fence_char:
                 fence_char = None
 
-    return "\n".join(kept), had_markers
+    return kept
+
+
+def strip_markers_from_body(body):
+    """Remove previously written broken-link markers from a body, but only
+    outside fences. Returns (body, had_markers)."""
+    lines = body.split("\n")
+    kept = _drop_marker_lines(lines, [_MARKER_LINE_RE])
+    return "\n".join(kept), len(kept) != len(lines)
 
 
 def _is_internal(href):
@@ -624,6 +633,184 @@ def pass_links(wiki):
             updated = updated_body
 
         if updated != original and write_text_or_skip(path, updated):
+            changed.append(str(path))
+    return changed
+
+
+MERMAID_MARKER_PREFIX = "openwiki: mermaid parse failed"
+_MERMAID_MARKER_RE = re.compile(
+    r"^[ \t]*<!--\s*%s:[^\n]*?-->\r?$" % re.escape(MERMAID_MARKER_PREFIX))
+
+# Upstream hands the fence to the real mermaid parser; this port has no
+# runtime, so the gate is a structural approximation: recognize the opening
+# keyword, then check the shapes each diagram family writes on one line.
+MERMAID_TYPES = {
+    "flowchart", "flowchart-elk", "graph", "sequenceDiagram", "stateDiagram",
+    "stateDiagram-v2", "erDiagram", "classDiagram", "gantt", "pie", "journey",
+    "mindmap", "timeline", "quadrantChart", "xychart-beta", "xychart",
+    "sankey-beta", "sankey", "C4Context", "C4Container", "C4Component",
+    "C4Dynamic", "C4Deployment", "requirementDiagram", "gitGraph",
+    "block-beta", "architecture-beta", "packet-beta", "kanban", "radar",
+    "treemap", "info",
+}
+
+# Families whose braces are not per-line delimiters: classDiagram,
+# stateDiagram, requirementDiagram, C4 and block-beta open a block on one line
+# and close it on another, and erDiagram's cardinality glyphs (||--o{, }o--||)
+# are unbalanced on purpose. A per-line balance rule would degrade correct
+# diagrams, which is the one outcome this pass must never produce.
+MERMAID_BLOCK_TYPES = {
+    "classDiagram", "stateDiagram", "stateDiagram-v2", "erDiagram",
+    "requirementDiagram", "C4Context", "C4Container", "C4Component",
+    "C4Dynamic", "C4Deployment", "block-beta", "architecture-beta",
+}
+
+MERMAID_FLOW_TYPES = {"flowchart", "flowchart-elk", "graph"}
+# Every arrow/link shape mermaid accepts between two nodes: plain, thick,
+# dotted (with or without a label), open, cross/circle ends and bidirectional.
+# `.->` also covers the labelled dotted form `A -. text .-> B`.
+_FLOW_EDGES = ("-->", "---", "-.->", ".->", "==>", "===", "--x", "--o",
+               "<-->", "-.-")
+# Statements that are not edges: a subgraph header, a styling directive, or a
+# bare node declaration such as `A[Start]` are all legal without an arrow.
+_FLOW_KEYWORDS = {
+    "subgraph", "end", "direction", "classdef", "class", "style", "click",
+    "linkstyle", "callback", "link", "acctitle", "accdescr",
+}
+_FLOW_NODE_RE = re.compile(
+    r"^[\w-]+(?:\[[^\n]*\]|\([^\n]*\)|\{[^\n]*\}|>[^\n]*\])?(?:::[\w-]+)?$")
+_SEQ_KEYWORDS = {
+    "participant", "actor", "note", "loop", "alt", "else", "opt", "par", "and",
+    "rect", "end", "activate", "deactivate", "autonumber", "title", "box",
+    "critical", "option", "break", "create", "destroy", "link", "links",
+    "class", "style", "classdef", "click", "callback", "acctitle", "accdescr",
+    "properties", "details", "state", "direction",
+}
+
+
+def _comment_safe(value):
+    """Collapse to one line and drop any '-->' that would close the marker early."""
+    return " ".join(str(value).split()).replace("-->", "->")
+
+
+def _rebuild(fm_text, body):
+    """Reattach front matter, preserving its LF/CRLF style (see pass_links)."""
+    if fm_text is None:
+        return body
+    newline = "\r\n" if fm_text.endswith("\r\n") else "\n"
+    return "---%s%s---%s%s" % (newline, fm_text, newline, body)
+
+
+def _fence_spans(lines):
+    """(open_idx, close_idx, info, indent) per fenced block.
+
+    Same fence rule as pass_links: a fence closes only with the character that
+    opened it. An unterminated fence runs to the end of the body.
+    """
+    spans = []
+    fence_char = None
+    start = 0
+    info = ""
+    indent = ""
+    for i, line in enumerate(lines):
+        stripped = line.lstrip()
+        if not (stripped.startswith("```") or stripped.startswith("~~~")):
+            continue
+        if fence_char is None:
+            fence_char = stripped[0]
+            start = i
+            indent = line[: len(line) - len(stripped)]
+            info = stripped[3:].strip()
+        elif stripped[0] == fence_char:
+            spans.append((start, i, info, indent))
+            fence_char = None
+    if fence_char is not None:
+        spans.append((start, len(lines), info, indent))
+    return spans
+
+
+def _brackets_balanced(line):
+    """Per-line ()/[]/{} balance, ignoring double-quoted spans.
+
+    Only `"` opens a string: mermaid quotes with double quotes, and treating
+    `'` as a delimiter would flag every message containing an apostrophe.
+    """
+    pairs = {")": "(", "]": "[", "}": "{"}
+    stack = []
+    quoted = False
+    for ch in line:
+        if quoted:
+            if ch == '"':
+                quoted = False
+        elif ch == '"':
+            quoted = True
+        elif ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if not stack or stack.pop() != pairs[ch]:
+                return False
+    return not stack
+
+
+def lint_mermaid(lines):
+    """Single-line English reason the fence cannot parse, or None when sound."""
+    stmts = [(i, line.strip()) for i, line in enumerate(lines)]
+    stmts = [(i, line) for i, line in stmts if line and not line.startswith("%%")]
+    if not stmts:
+        return "empty diagram"
+    head_idx, head = stmts[0]
+    keyword = re.split(r"[\s:({\[]", head, maxsplit=1)[0]
+    if keyword not in MERMAID_TYPES:
+        return "unknown diagram type: %s" % _comment_safe(keyword[:40])
+    for i, line in stmts[1:]:
+        if keyword not in MERMAID_BLOCK_TYPES and not _brackets_balanced(line):
+            return "unbalanced brackets at diagram line %d" % (i + 1)
+        first = re.split(r"\s", line, maxsplit=1)[0].lower()
+        if keyword == "sequenceDiagram":
+            if first not in _SEQ_KEYWORDS and "->" not in line and "-->" not in line:
+                return "sequence message without an arrow at diagram line %d" % (i + 1)
+        elif keyword in MERMAID_FLOW_TYPES:
+            if (first not in _FLOW_KEYWORDS and not _FLOW_NODE_RE.match(line)
+                    and not any(edge in line for edge in _FLOW_EDGES)):
+                return "flowchart statement without an edge at diagram line %d" % (i + 1)
+    return None
+
+
+def pass_mermaid(wiki):
+    """Degrade unparseable mermaid fences to text, annotating why. Returns
+    changed paths. A fence already carrying the marker is left for the worker
+    that owns it, so a second run is a byte-identical no-op."""
+    changed = []
+    for path in markdown_files(wiki):
+        text = read_text_or_none(path)
+        if text is None:
+            continue
+        fm_text, body = split_frontmatter(text)
+        lines = body.split("\n")
+        replace = {}
+        insert = {}
+        for open_idx, close_idx, info, indent in _fence_spans(lines):
+            if info != "mermaid":
+                continue
+            reason = lint_mermaid(lines[open_idx + 1:close_idx])
+            if reason is None:
+                continue
+            opener = lines[open_idx]
+            cr = "\r" if opener.endswith("\r") else ""
+            replace[open_idx] = indent + opener.lstrip()[:3] + "text" + cr
+            prev = lines[open_idx - 1] if open_idx else ""
+            if not _MERMAID_MARKER_RE.match(prev):
+                insert[open_idx] = "%s<!-- %s: %s -->%s" % (
+                    indent, MERMAID_MARKER_PREFIX, reason, cr)
+        if not replace:
+            continue
+        out = []
+        for i, line in enumerate(lines):
+            if i in insert:
+                out.append(insert[i])
+            out.append(replace.get(i, line))
+        updated = _rebuild(fm_text, "\n".join(out))
+        if updated != text and write_text_or_skip(path, updated):
             changed.append(str(path))
     return changed
 
@@ -806,6 +993,400 @@ def delete_state(state_path):
         pass
 
 
+CLAIMS_DB_FILENAME = ".openwiki-claims.db"
+STALE_MARKER_PREFIX = "openwiki: stale claim"
+# repo://<repo-relative path>#L<start>-L<end>; the fragment and the end line
+# are both optional. Anything else (an http URL, a bare path) is not evidence
+# this gate can check, so it is left alone rather than guessed at.
+_EVIDENCE_RE = re.compile(
+    r"^repo://(?P<path>[^#]+?)(?:#L(?P<start>\d+)(?:-L(?P<end>\d+))?)?$")
+
+_CLAIMS_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS claims (page_id TEXT, id TEXT, statement TEXT, "
+    "evidence TEXT, status TEXT, PRIMARY KEY (page_id, id))",
+    "CREATE TABLE IF NOT EXISTS source_hashes (path TEXT PRIMARY KEY, sha TEXT)",
+)
+
+
+def claims_db_path(wiki):
+    """Claim ledger: one sqlite file at the repo root, beside the state file,
+    never inside the wiki (so no markdown-finding pass ever sees it)."""
+    return wiki.resolve().parent / CLAIMS_DB_FILENAME
+
+
+def page_id_for(path, wiki):
+    """Ledger key for a page: relative path without .md, '/' turned into '__'."""
+    return path.relative_to(wiki).with_suffix("").as_posix().replace("/", "__")
+
+
+def _connect_claims(wiki, create=False):
+    """Open the ledger, or None when it is absent or unusable.
+
+    create=False never brings a database into existence: a repository that
+    never adopted claims must stay byte-identical, so only claims-submit
+    creates the file.
+    """
+    path = claims_db_path(wiki)
+    if not create and not path.is_file():
+        return None
+    try:
+        db = sqlite3.connect(path)
+    except sqlite3.Error:
+        return None
+    try:
+        for statement in _CLAIMS_SCHEMA:
+            db.execute(statement)
+    except sqlite3.Error:
+        db.close()
+        return None
+    return db
+
+
+def _evidence_list(raw):
+    """Decode a stored/payload evidence array; anything malformed reads empty."""
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return []
+    return value if isinstance(value, list) else []
+
+
+def _id_list(value):
+    """The usable ids of a payload list."""
+    if not isinstance(value, list):
+        return []
+    return [v for v in value if isinstance(v, str) and v]
+
+
+def _evidence_ref(ref):
+    """(repo-relative path, start, end) for a repo:// ref, else None."""
+    if not isinstance(ref, str):
+        return None
+    m = _EVIDENCE_RE.match(ref.strip())
+    if not m:
+        return None
+    rel = m.group("path").strip()
+    if not rel or rel.startswith("/"):
+        return None
+    start = int(m.group("start")) if m.group("start") else None
+    end = int(m.group("end")) if m.group("end") else start
+    return rel, start, end
+
+
+def _source_path(root, rel):
+    """Resolve an evidence path inside the repository, or None when it escapes.
+
+    A ledger is agent-authored, so `repo://../../etc/passwd` must not become a
+    read of an arbitrary file.
+    """
+    try:
+        resolved = (root / rel).resolve()
+    except (OSError, RuntimeError):
+        return None
+    return resolved if resolved.is_relative_to(root) else None
+
+
+def _file_sha256(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def _line_count(path, cache):
+    if path not in cache:
+        try:
+            with open(path, encoding="utf-8", errors="replace", newline="") as f:
+                cache[path] = len(f.read().splitlines())
+        except OSError:
+            cache[path] = None
+    return cache[path]
+
+
+def refresh_source_hashes(wiki):
+    """Rewrite source_hashes from every repo:// path the ledger cites.
+    Returns the number of rows written; no database means nothing to do.
+
+    A source that cannot be read gets no row: pass_claims then reports it as
+    missing evidence, which is the honest answer, rather than recording a
+    hash that would make the claim look verified.
+    """
+    db = _connect_claims(wiki)
+    if db is None:
+        return 0
+    root = wiki.resolve().parent
+    hashes = {}
+    try:
+        for (raw,) in db.execute("SELECT evidence FROM claims").fetchall():
+            for ref in _evidence_list(raw):
+                parsed = _evidence_ref(ref)
+                if parsed is None or parsed[0] in hashes:
+                    continue
+                path = _source_path(root, parsed[0])
+                if path is None:
+                    continue
+                sha = _file_sha256(path)
+                if sha is not None:
+                    hashes[parsed[0]] = sha
+        db.execute("DELETE FROM source_hashes")
+        db.executemany("INSERT INTO source_hashes (path, sha) VALUES (?, ?)",
+                       sorted(hashes.items()))
+        db.commit()
+    except sqlite3.Error:
+        return 0
+    finally:
+        db.close()
+    return len(hashes)
+
+
+def read_source_hashes(db):
+    """The recorded evidence baseline, or {} when nothing is recorded."""
+    try:
+        return dict(db.execute("SELECT path, sha FROM source_hashes"))
+    except sqlite3.Error:
+        return {}
+
+
+def _stale_marker_re(claim_id):
+    return re.compile(r"^[ \t]*<!--\s*%s %s:[^\n]*?-->\r?$" % (
+        re.escape(STALE_MARKER_PREFIX), re.escape(claim_id)))
+
+
+def _claim_problems(evidence, root, source_hashes, line_counts):
+    """(reasons, unverifiable) for one claim's evidence list.
+
+    unverifiable counts evidence this run cannot positively check -- a non
+    repo:// ref, or a source with no row in source_hashes (a claim submitted
+    after the last snapshot). It gates the stale -> current restoration: a
+    claim must never be "confirmed" by a run that cannot see its baseline.
+    """
+    reasons = []
+    unverifiable = 0
+    for ref in evidence:
+        parsed = _evidence_ref(ref)
+        if parsed is None:
+            unverifiable += 1
+            continue
+        rel, start, end = parsed
+        path = _source_path(root, rel)
+        if path is None:
+            reasons.append("evidence escapes repository: %s" % rel)
+            continue
+        if not path.is_file():
+            reasons.append("evidence file not found: %s" % rel)
+            continue
+        if start is not None and end is not None:
+            count = _line_count(path, line_counts)
+            if count is None:
+                reasons.append("evidence file unreadable: %s" % rel)
+                continue
+            if start < 1 or end < start or end > count:
+                reasons.append("evidence line range out of bounds: %s#L%d-L%d "
+                               "(file has %d lines)" % (rel, start, end, count))
+                continue
+        recorded = source_hashes.get(rel)
+        if recorded is None:
+            unverifiable += 1
+        elif _file_sha256(path) != recorded:
+            reasons.append("evidence source changed: %s" % rel)
+    return reasons, unverifiable
+
+
+def _sync_stale_markers(body, stale, restore, newline):
+    """Add missing stale markers at the body end, drop restored ones.
+
+    Byte-stable: a marker already present for an id is never duplicated or
+    rewritten, and removing one restores the exact trailing newlines it was
+    inserted before.
+    """
+    lines = body.split("\n")
+    if restore:
+        lines = _drop_marker_lines(lines, [_stale_marker_re(cid) for cid in restore])
+    joined = "\n".join(lines)
+    add = ["<!-- %s %s: %s -->" % (STALE_MARKER_PREFIX, cid, _comment_safe(reason))
+           for cid, reason in stale
+           if not any(_stale_marker_re(cid).match(line) for line in lines)]
+    if not add:
+        return joined
+    core = joined.rstrip("\r\n")
+    trailing = joined[len(core):] or newline
+    return core + newline + newline.join(add) + trailing
+
+
+def pass_claims(wiki):
+    """Reconcile every claim's evidence against source_hashes. Returns changed
+    paths (wiki pages and the ledger). No database means no gate at all, so a
+    repository that never adopted claims is byte-identical to before."""
+    db = _connect_claims(wiki)
+    if db is None:
+        return []
+    root = wiki.resolve().parent
+    source_hashes = read_source_hashes(db)
+    line_counts = {}
+    changed = []
+    try:
+        for path in markdown_files(wiki):
+            if path.name in RESERVED:
+                continue
+            page_id = page_id_for(path, wiki)
+            rows = db.execute(
+                "SELECT id, evidence, status FROM claims WHERE page_id = ? "
+                "ORDER BY id", (page_id,)).fetchall()
+            if not rows:
+                continue
+            text = read_text_or_none(path)
+            if text is None:
+                continue
+            fm_text, body = split_frontmatter(text)
+            stale = []
+            restore = []
+            updates = []
+            for cid, raw, status in rows:
+                cid = _comment_safe(cid)
+                reasons, unverifiable = _claim_problems(
+                    _evidence_list(raw), root, source_hashes, line_counts)
+                if reasons:
+                    if status != "stale":
+                        updates.append(("stale", page_id, cid))
+                    stale.append((cid, "; ".join(reasons)))
+                elif status == "stale" and not unverifiable:
+                    updates.append(("current", page_id, cid))
+                    restore.append(cid)
+            new_body = _sync_stale_markers(
+                body, stale, restore, "\r\n" if "\r\n" in body else "\n")
+            if new_body != body:
+                updated = _rebuild(fm_text, new_body)
+                if updated != text and write_text_or_skip(path, updated):
+                    changed.append(str(path))
+            if updates:
+                db.executemany(
+                    "UPDATE claims SET status = ? WHERE page_id = ? AND id = ?",
+                    updates)
+                db.commit()
+                changed.append(str(claims_db_path(wiki)))
+    except sqlite3.Error as exc:
+        print("openwiki-finalize: claims pass skipped (%s)" % exc.__class__.__name__)
+    finally:
+        db.close()
+    return changed
+
+
+def _next_claim_id(db, page_id):
+    """c<n>, one past the highest numeric id this page already uses."""
+    highest = 0
+    for (cid,) in db.execute("SELECT id FROM claims WHERE page_id = ?", (page_id,)):
+        m = re.fullmatch(r"c(\d+)", cid or "")
+        if m:
+            highest = max(highest, int(m.group(1)))
+    return "c%d" % (highest + 1)
+
+
+def claims_submit(wiki, page_id, payload):
+    """Sparse reconciliation of one page's claims, or None when the ledger is
+    unusable. Returns counts plus the ids generated for id-less claims.
+
+    Only what the payload names is touched: retracted ids are deleted,
+    confirmed ids flip stale -> current, submitted claims are written with
+    status current (a revision is the worker re-asserting it against today's
+    source), and every other row survives untouched.
+    """
+    db = _connect_claims(wiki, create=True)
+    if db is None:
+        return None
+    summary = {"added": 0, "revised": 0, "confirmed": 0, "retracted": 0,
+               "created": []}
+    try:
+        for cid in _id_list(payload.get("retractedClaimIds")):
+            summary["retracted"] += db.execute(
+                "DELETE FROM claims WHERE page_id = ? AND id = ?",
+                (page_id, cid)).rowcount
+        for cid in _id_list(payload.get("confirmedClaimIds")):
+            summary["confirmed"] += db.execute(
+                "UPDATE claims SET status = 'current' WHERE page_id = ? "
+                "AND id = ? AND status IS NOT 'current'", (page_id, cid)).rowcount
+        submitted = payload.get("claims")
+        for claim in submitted if isinstance(submitted, list) else []:
+            if not isinstance(claim, dict):
+                continue
+            cid = claim.get("id")
+            if isinstance(cid, str) and cid:
+                known = db.execute(
+                    "SELECT 1 FROM claims WHERE page_id = ? AND id = ?",
+                    (page_id, cid)).fetchone()
+                summary["revised" if known else "added"] += 1
+            else:
+                cid = _next_claim_id(db, page_id)
+                summary["added"] += 1
+                summary["created"].append(cid)
+            db.execute(
+                "INSERT OR REPLACE INTO claims "
+                "(page_id, id, statement, evidence, status) VALUES (?, ?, ?, ?, 'current')",
+                (page_id, cid, claim.get("statement") or "",
+                 json.dumps(_evidence_list(claim.get("evidence")), ensure_ascii=False)))
+        db.commit()
+    except sqlite3.Error:
+        db.close()
+        return None
+    db.close()
+    return summary
+
+
+def claims_submit_main(argv):
+    """CLI: claims-submit <page-id> <json-file> [--wiki DIR]."""
+    ap = argparse.ArgumentParser(
+        prog="openwiki-finalize.py claims-submit",
+        description="Sparse claim reconciliation for one wiki page.")
+    ap.add_argument("page_id")
+    ap.add_argument("json_file")
+    ap.add_argument("--wiki", default="openwiki",
+                    help="wiki directory whose parent holds .openwiki-claims.db")
+    args = ap.parse_args(argv)
+    try:
+        with open(args.json_file, encoding="utf-8") as f:
+            payload = json.load(f)
+    except (OSError, ValueError) as exc:
+        print("openwiki-finalize: claims-submit: cannot read payload (%s)"
+              % exc.__class__.__name__)
+        return 1
+    if not isinstance(payload, dict):
+        print("openwiki-finalize: claims-submit: payload must be a JSON object")
+        return 1
+    summary = claims_submit(pathlib.Path(args.wiki), args.page_id, payload)
+    if summary is None:
+        print("openwiki-finalize: claims-submit: ledger unavailable")
+        return 1
+    print("openwiki-finalize: claims-submit %s: %d new, %d revised, "
+          "%d confirmed, %d retracted"
+          % (args.page_id, summary["added"], summary["revised"],
+             summary["confirmed"], summary["retracted"]))
+    for cid in summary["created"]:
+        print("  + %s" % cid)
+    return 0
+
+
+def print_issues(wiki):
+    """CLI --issues: every claim that is not current, for the planner prompt."""
+    rows = []
+    db = _connect_claims(wiki)
+    if db is not None:
+        try:
+            rows = db.execute(
+                "SELECT page_id, id, status, evidence FROM claims "
+                "WHERE status IS NOT 'current' ORDER BY page_id, id").fetchall()
+        except sqlite3.Error:
+            rows = []
+        finally:
+            db.close()
+    for page_id, cid, status, raw in rows:
+        print("- %s: %s (%s) -> %s" % (
+            page_id, cid, status,
+            ", ".join(ref for ref in _evidence_list(raw) if isinstance(ref, str))))
+    if not rows:
+        print("- (none)")
+    return 0
+
+
 def utc_now():
     """One shared run timestamp, UTC ISO 8601 with seconds, matching the
     `at` shape upstream writes (explicit UTC designator, no microseconds)."""
@@ -842,12 +1423,20 @@ def pass_provenance(wiki, actor, at, state_path):
 
 
 def main():
+    # A subcommand, not a flag: dispatch before argparse so the optional
+    # `wiki` positional cannot swallow it.
+    if sys.argv[1:2] == ["claims-submit"]:
+        print("openwiki-finalize: version %s" % VERSION)
+        return claims_submit_main(sys.argv[2:])
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("wiki", nargs="?", default="openwiki")
     ap.add_argument("--snapshot", action="store_true",
                     help="prepare mode: migrate front matter, then write the provenance state file")
     ap.add_argument("--actor", default="openwiki-cc",
                     help="producer recorded in `generated` events (the command passes the running model id)")
+    ap.add_argument("--issues", action="store_true",
+                    help="print every claim whose status is not current, then exit")
     args = ap.parse_args()
 
     # Before anything else, and before every early return below: the run that
@@ -855,6 +1444,8 @@ def main():
     print("openwiki-finalize: version %s" % VERSION)
 
     wiki = pathlib.Path(args.wiki)
+    if args.issues:
+        return print_issues(wiki)
     if not wiki.is_dir():
         print("openwiki-finalize: no such directory: %s (nothing to do)" % wiki)
         return 0
@@ -862,6 +1453,7 @@ def main():
     if args.snapshot:
         fm, pages = write_state(wiki)
         print("openwiki-finalize: migrated %d file(s), snapshot %d page(s)" % (fm, pages))
+        print("openwiki-finalize: source hashes %d" % refresh_source_hashes(wiki))
         return 0
 
     # Sanitize the actor: it is interpolated into front-matter lines, so a
@@ -871,13 +1463,16 @@ def main():
 
     idx = pass_indexes(wiki)
     lnk = pass_links(wiki)
+    clm = pass_claims(wiki)
+    mmd = pass_mermaid(wiki)
     prov = pass_provenance(wiki, actor, utc_now(), state_path_for(wiki))
     delete_state(state_path_for(wiki))
     for warning in report_excluded_dirs(wiki):
         print(warning)
     print("openwiki-finalize: indexes %d, links %d, provenance %d"
           % (len(idx), len(lnk), len(prov)))
-    for path in idx + lnk + prov:
+    print("openwiki-finalize: claims %d, mermaid %d" % (len(clm), len(mmd)))
+    for path in idx + lnk + clm + mmd + prov:
         print("  + %s" % path)
     return 0
 
