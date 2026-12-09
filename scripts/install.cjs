@@ -130,7 +130,7 @@ import { wikiNotice } from ${JSON.stringify(path.join(ROOT, "scripts", "hooks", 
 export default function (pi: any) {
   pi.on("before_agent_start", async (event: any) => {
     const notice = wikiNotice(process.cwd());
-    if (notice) event.systemPrompt += "\\n\\n" + notice;
+    if (notice) return { systemPrompt: event.systemPrompt + "\\n\\n" + notice };
   });
 }
 `;
