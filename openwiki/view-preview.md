@@ -3,7 +3,7 @@ type: Subsystem Concept
 title: wiki view — the browser preview
 description: The `wiki view` command behind agent-is-openwiki — a loopback-only static server with SSE live reload that serves a force-graph visualization of the wiki, the security posture of its fixed route table and pinned CDN assets, and the two-config TypeScript build that compiles it.
 tags: [agent-is-openwiki, wiki-view, visualization, server, security]
-generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
+generated: { by: group/free, at: 2026-12-09T12:20:20Z }
 ---
 
 # `wiki view` — the browser preview

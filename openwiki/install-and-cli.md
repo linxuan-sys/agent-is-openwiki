@@ -3,7 +3,7 @@ type: Subsystem Concept
 title: The wiki CLI — install, symlinks, and session notices
 description: The npm package surface of agent-is-openwiki — the `wiki` bin (view / install / uninstall), the per-host private skill-dir symlink install with atomic link replacement, the session-start wiki notices for all four real hosts (Claude Code SessionStart hook, pi extension, Codex hooks.json, opencode plugin), and the ownership checks that keep uninstall safe.
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
+generated: { by: group/free, at: 2026-12-09T12:20:20Z }
 ---
 
 # The wiki CLI — install, symlinks, and session notices

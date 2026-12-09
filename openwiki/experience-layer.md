@@ -3,7 +3,7 @@ type: Subsystem Concept
 title: The experience layer
 description: openwiki/experience/ is an accumulating record of patterns worth turning into skills — why it is structurally exempt from every generation pass, how the three guards enforce that, and how the two skill modes (observe and distill) write and promote it.
 tags: [openwiki-cc, experience-layer, finalizer, skills, wikiskill]
-generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
+generated: { by: group/free, at: 2026-12-09T12:20:20Z }
 ---
 
 # The experience layer

@@ -3,7 +3,7 @@ type: Architecture Overview
 title: Architecture — how a run executes
 description: The execution contract behind an agent-is-openwiki run — mode routing, the git-evidence/snapshot/system-prompt/finalize/metadata lifecycle, claims reconciliation, idempotence, root-agent-file behavior, prompt provenance, and why no pass writes inside the experience layer while the root index still links to it.
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
+generated: { by: group/free, at: 2026-12-09T12:20:20Z }
 ---
 
 # Architecture — how a run executes

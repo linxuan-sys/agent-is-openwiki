@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-09T09:47:57.000Z",
+  "updatedAt": "2026-12-09T12:20:20.000Z",
   "command": "update",
-  "gitHead": "89c8f13eb99449498acfbb9fe736a8d6056c546c",
-  "model": "claude-opus-5",
-  "language": "en",
+  "gitHead": "4802b82f771f80d5413a3964a21c3ac31a7092ed",
+  "model": "group/free",
+  "language": "zh",
   "status": "complete"
 }

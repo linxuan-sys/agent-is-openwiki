@@ -3,7 +3,7 @@ type: Entrypoint
 title: agent-is-openwiki — quickstart
 description: Entry point to the wiki — an OpenWiki-style documentation wiki skill for Claude Code, Codex, opencode, and pi that generates and maintains an openwiki/ documentation wiki for a target repository, shipped as the zero-dependency npm package agent-is-openwiki.
 tags: [openwiki-cc, agent-is-openwiki, agent-port]
-generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
+generated: { by: group/free, at: 2026-12-09T12:20:20Z }
 ---
 
 # agent-is-openwiki — quickstart
