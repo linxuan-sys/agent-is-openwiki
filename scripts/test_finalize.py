@@ -1239,7 +1239,7 @@ def _resolution_snippet(doc):
         if cur is not None:
             cur.append(line)
     for b in blocks:
-        if "openwiki-finalize.py" in b and "for c in" in b:
+        if "openwiki-finalize.py" in b and "for d in" in b:
             return b
     raise AssertionError("no resolution block found in %s" % doc)
 

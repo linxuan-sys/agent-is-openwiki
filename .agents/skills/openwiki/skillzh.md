@@ -21,15 +21,13 @@ OpenWiki（`langchain-ai/openwiki`）**v0.9.1** 面向 shell 型智能体宿主�
 - 用户要求**记录 / 观察 / 捕捉**一个值得做成技能的模式 → **observe 模式**：遵循随本文件一起分发、对该模式权威的 `commands/observe.md`。工作目录是*目标*仓库，不是本技能自己的安装位置，所以用与 Step 2 找校验器同类的探针定位它，按顺序尝试每个候选、停在第一个存在的：
 
   ```bash
-  for c in .agents/skills/openwiki/commands/observe.md \
-           .claude/skills/openwiki/commands/observe.md \
-           .agents/skills/agent-is-openwiki/commands/observe.md \
-           .claude/skills/agent-is-openwiki/commands/observe.md \
-           "$HOME/.agents/skills/openwiki/commands/observe.md" \
-           "$HOME/.claude/skills/openwiki/commands/observe.md" \
-           "$HOME/.agents/skills/agent-is-openwiki/commands/observe.md" \
-           "$HOME/.claude/skills/agent-is-openwiki/commands/observe.md"; do
-    [ -f "$c" ] && { echo "$c"; break; }
+  for d in .agents/skills .claude/skills .codex/skills .pi/agent/skills .config/opencode/skills \
+           "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.codex/skills" \
+           "$HOME/.pi/agent/skills" "$HOME/.config/opencode/skills"; do
+    for n in openwiki agent-is-openwiki; do
+      c="$d/$n/commands/observe.md"
+      [ -f "$c" ] && { echo "$c"; break 2; }
+    done
   done
   ```
 
@@ -124,11 +122,13 @@ test -f .openwikiignore && echo active || echo absent
 先定位校验器。它随每种安装布局分发，但路径不总相同，且工作目录是*目标*仓库而非安装位置：
 
 ```bash
-for c in scripts/openwiki-finalize.py \
-         .claude/skills/openwiki/scripts/openwiki-finalize.py \
-         .agents/skills/openwiki/scripts/openwiki-finalize.py \
-         "$HOME/.claude/skills/openwiki/scripts/openwiki-finalize.py" \
-         "$HOME/.agents/skills/openwiki/scripts/openwiki-finalize.py"; do
+for d in scripts .claude/skills/openwiki/scripts .agents/skills/openwiki/scripts \
+         .codex/skills/openwiki/scripts .pi/agent/skills/openwiki/scripts \
+         .config/opencode/skills/openwiki/scripts \
+         "$HOME/.claude/skills/openwiki/scripts" "$HOME/.agents/skills/openwiki/scripts" \
+         "$HOME/.codex/skills/openwiki/scripts" "$HOME/.pi/agent/skills/openwiki/scripts" \
+         "$HOME/.config/opencode/skills/openwiki/scripts"; do
+  c="$d/openwiki-finalize.py"
   [ -f "$c" ] && python3 "$c" --help 2>/dev/null | grep -q -- --snapshot && { echo "$c"; break; }
 done
 ```
