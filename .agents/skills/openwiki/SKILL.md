@@ -126,12 +126,11 @@ metadata, run `git --no-pager log --max-count=20 --name-status --oneline` for
 orientation instead. History is a discipline, not a prescribed block: read it when it
 helps establish context; skip it when it does not.
 
-If the working directory is not a git repository, create one instead of degrading:
-run `git init -q`, then
-`git add -A -- . ':!.env' ':!.env.*' ':!*credential*' ':!*secret*'` and
-`git commit -q -m "chore: baseline commit for openwiki"`. This guarantees a HEAD
-baseline for incremental updates now and on every later run, even if the user adds
-their own commits afterwards. Never fall back to timestamp guessing. If the `git`
+If the working directory is not a git repository, create one with `git init -q` and
+nothing else: never stage, never commit — staging and committing belong to the user,
+exactly as upstream. The first run then records no `gitHead` (unborn HEAD); the first
+later run after the user's own commit establishes the baseline and incremental
+updates work from then on. Never fall back to timestamp guessing. If the `git`
 binary itself is unavailable, stop and tell the user rather than writing a wiki
 without a baseline.
 
