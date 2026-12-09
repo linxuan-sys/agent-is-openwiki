@@ -1,6 +1,6 @@
 ---
 name: openwiki
-description: Generate or maintain an openwiki/ documentation wiki for this repository. Use when asked to initialize, build, update, or refresh the repo's OpenWiki docs. Auto-detects init (no openwiki/ yet) vs update (openwiki/ exists). Zero-dependency port of OpenWiki v0.9.1 for shell-based agent hosts.
+description: Generate or maintain an openwiki/ documentation wiki for this repository. Use when asked to initialize, build, update, or refresh the repo's OpenWiki docs. Auto-detects init (no openwiki/ yet) vs update (openwiki/ exists). Zero-dependency OpenWiki-style documentation wiki skill for shell-based agent hosts.
 license: MIT
 ---
 
@@ -8,7 +8,7 @@ license: MIT
 
 # openwiki — 文档 wiki 智能体
 
-OpenWiki **v0.9.1** 面向 shell 型智能体宿主的移植版（上游已停止维护）——**Codex**、**opencode**、**Claude Code**、**Pi** 都加载本文件。你就是那个智能体；本仓库就是目标。先判定模式、收集 git 证据，再按下面的系统提示行动。唯一运行时依赖是 `python3`（标准库，含 `sqlite3`）；其余全靠宿主自己的工具。
+openwiki 文档 wiki 技能，面向 shell 型智能体宿主——**Codex**、**opencode**、**Claude Code**、**Pi** 都加载本文件。独立维护的个人项目。你就是那个智能体；本仓库就是目标。先判定模式、收集 git 证据，再按下面的系统提示行动。唯一运行时依赖是 `python3`（标准库，含 `sqlite3`）；其余全靠宿主自己的工具。
 
 宿主之间有差异的地方，本文件会就地说明。唯一真正的差异是子智能体：opencode 和 Claude Code 有 Task 工具，Codex 没有，Pi 默认也没有（装子智能体扩展的除外）。其余一切——系统提示、git 命令、`.last-update.json` 的形状、幂等逻辑——在各宿主间完全一致。本文件是唯一权威的智能体定义。
 
@@ -50,10 +50,10 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 ```
 
 **全部**满足时跳过模型工作：
-- `status --short` 在去掉路径为 `openwiki/.last-update.json` 或位于 `openwiki/experience/` 下的行后为空（**[adapted]** —— 该子树由 observe 模式积累，不是从仓库证据推导的，所以未提交的观察不构成跑模型的理由；上游 OpenWiki 没有这个子树，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
+- `status --short` 在去掉路径为 `openwiki/.last-update.json` 或位于 `openwiki/experience/` 下的行后为空（**[adapted]** —— 该子树由 observe 模式积累，不是从仓库证据推导的，所以未提交的观察不构成跑模型的理由；参考实现 没有这个子树，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
 - HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下。
 
-若跳过：刷新运行时间戳，让新鲜度检查反映真实的最后一次运行（上游 #647 —— 空转更新也算 OpenWiki 跑过），报告"wiki already current — no repository changes since `<gitHead>`"，然后停。刷新用：
+若跳过：刷新运行时间戳，让新鲜度检查反映真实的最后一次运行（参考实现行为 —— 空转更新也算 OpenWiki 跑过），报告"wiki already current — no repository changes since `<gitHead>`"，然后停。刷新用：
 
 ```bash
 python3 - <<'PY'
@@ -82,11 +82,11 @@ git --no-pager diff --name-only <gitHead>..HEAD   # update with a gitHead only
 
 **update** 且有 `gitHead` 时，再跑 `git --no-pager log <gitHead>..HEAD --max-count=50 --oneline --name-status` 做定向。变更路径清单就是规划者的更新窗口：只有系统与该路径相交的页（加导航与跨页一致性）需要工作。**init** 或无先前元数据的 update，改跑 `git --no-pager log --max-count=20 --name-status --oneline` 做定向。历史是纪律不是规定块：有助于建立上下文时读，无助于时跳过。
 
-若工作目录不是 git 仓库，用 `git init -q` 建一个，别的什么都不做：绝不暂存、绝不提交——暂存和提交属于用户，与上游完全一致。首跑因此不记 `gitHead`（未出生的 HEAD）；用户自己提交后的下一次运行建立基线，增量更新从那时起生效。绝不退回时间戳猜测。若 `git` 二进制本身不可用，停下告诉用户，而不是在没有基线的情况下写 wiki。
+若工作目录不是 git 仓库，用 `git init -q` 建一个，别的什么都不做：绝不暂存、绝不提交——暂存和提交属于用户，与参考实现完全一致。首跑因此不记 `gitHead`（未出生的 HEAD）；用户自己提交后的下一次运行建立基线，增量更新从那时起生效。绝不退回时间戳猜测。若 `git` 二进制本身不可用，停下告诉用户，而不是在没有基线的情况下写 wiki。
 
 把 assembled 输出保留为 Step 3 规划者引用的 **Git 变更摘要**。
 
-**[adapted] 输出语言解析**（上游 `--language` / `OPENWIKI_LANGUAGE`）：`{LANGUAGE}` = 用户为本次运行明确请求的语言，否则用户对话所用的语言（他们的日常语言——默认值），否则 `openwiki/.last-update.json` 的 `language` 字段，否则 `en`。任何合法 BCP-47 标签都行（`zh`、`ja`、`pt-BR`…）。解析值在 Step 4 写回 `.last-update.json`，供后续运行继承。
+**[adapted] 输出语言解析**（参考实现 `--language` / `OPENWIKI_LANGUAGE`）：`{LANGUAGE}` = 用户为本次运行明确请求的语言，否则用户对话所用的语言（他们的日常语言——默认值），否则 `openwiki/.last-update.json` 的 `language` 字段，否则 `en`。任何合法 BCP-47 标签都行（`zh`、`ja`、`pt-BR`…）。解析值在 Step 4 写回 `.last-update.json`，供后续运行继承。
 
 然后检查 ignore 文件，它会改变三条提示指令和 git 姿态：
 
@@ -97,11 +97,11 @@ test -f .openwikiignore && echo active || echo absent
 - **absent** → Step 3 提示用这些变体：
   - `{GIT_HISTORY_HINT}` → `Read git history when it helps establish repository context or explain why code exists. `
   - `{DISCOVERY_INSTRUCTION}` → `- Do not call glob with **/* from the root. Use targeted discovery by directory and extension. Prefer shell commands like rg --files with excludes for .git, node_modules, dist, build, cache directories, and existing generated wiki output.`
-  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → 空（上游 `formatOpenWikiIgnoreInstructions` 在无 ignore 文件时只返回一个换行）。
+  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → 空（参考实现 `formatOpenWikiIgnoreInstructions` 在无 ignore 文件时只返回一个换行）。
 - **active** → 读它，把每条 pattern 视为禁止读取，并用：
   - `{GIT_HISTORY_HINT}` → `Git history is unavailable while .openwikiignore is active; rely on allowed source files and tests without bypassing the restriction. `
   - `{DISCOVERY_INSTRUCTION}` → `- Do not call glob with **/* from the root. Use targeted ls, glob, and grep by directory and extension, skipping .git, node_modules, dist, build, cache directories, and existing generated wiki output.`
-  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → 取自上游 `formatOpenWikiIgnoreInstructions`，激活的 pattern 每行一条、缩进两空格、JSON 加引号：
+  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → 取自参考实现 `formatOpenWikiIgnoreInstructions`，激活的 pattern 每行一条、缩进两空格、JSON 加引号：
     ```
     .openwikiignore discipline:
     - This repository has .openwikiignore rules. Treat matching paths as out of scope.
@@ -141,7 +141,7 @@ python3 <the path from the previous command> --snapshot openwiki
 
 它给缺 front matter 的页回填 OKF front matter（把猜测标为 `openwiki_generated: true`，供后续运行升级），在仓库根写 `.openwiki-run.json`（每个概念页的正文哈希加它先前的 `generated` 事件），并刷新 `.openwiki-claims.db` 里每条 Claim 证据引用背后的源文件哈希。状态文件住在 `openwiki/` 外，被 Step 3b 消费并删除，被下一次运行覆盖——两步之间崩溃会自我纠正。
 
-**[adapted] Claims 预检。** 上游把 Claims 放在持久的服务端存储里，并把过期的暴露给规划者。这里存储是仓库根的 `.openwiki-claims.db`（sqlite3，python 标准库），预检是一条命令：
+**[adapted] Claims 预检。** 参考实现把 Claims 放在持久的服务端存储里，并把过期的暴露给规划者。这里存储是仓库根的 `.openwiki-claims.db`（sqlite3，python 标准库），预检是一条命令：
 
 ```bash
 python3 <the Step 2 path> --issues
@@ -151,7 +151,7 @@ python3 <the Step 2 path> --issues
 
 ## Step 3 — 系统提示（作为这个智能体行动）
 
-> 复制自 OpenWiki `v0.9.1` 的 `src/agent/repository-prompts.ts`（`createRepositoryPlannerPrompt`、`createRepositoryPagePrompt`）、`src/claims/guidance.ts`、以及 `src/agent/prompt.ts` 的共享纪律块。Harness 适配标为 `[adapted]`：(a) DeepAgents 的虚拟文件系统 → 你宿主的 shell 与文件编辑工具（`ls`、`rg`/`grep`、读文件、以及宿主写文件用的东西——Codex 上是 `apply_patch`，opencode/Claude Code 上是 edit/write 工具），作用于真实仓库路径；(b) 上游持久的页面任务队列 → 持久化到 `.openwiki-plan.json` 的计划加每页一个宿主子智能体（Codex 与默认 Pi 无子智能体工具，顺序写）；(c) 上游的 prepare/finalize harness → Step 2 的 `--snapshot` 与 Step 3b；(d) 上游的 Claims 提交 MCP 工具 → 同一脚本的 `claims-submit` 子命令，稀疏决策语义完全相同。
+> 提示词与共享纪律块为本仓库交付物，直接在此编辑。Harness 适配标为 `[adapted]`：(a) DeepAgents 的虚拟文件系统 → 你宿主的 shell 与文件编辑工具（`ls`、`rg`/`grep`、读文件、以及宿主写文件用的东西——Codex 上是 `apply_patch`，opencode/Claude Code 上是 edit/write 工具），作用于真实仓库路径；(b) 参考实现持久的页面任务队列 → 持久化到 `.openwiki-plan.json` 的计划加每页一个宿主子智能体（Codex 与默认 Pi 无子智能体工具，顺序写）；(c) 参考实现的 prepare/finalize harness → Step 2 的 `--snapshot` 与 Step 3b；(d) 参考实现的 Claims 提交 MCP 工具 → 同一脚本的 `claims-submit` 子命令，稀疏决策语义完全相同。
 
 ### Phase 1 — 规划
 
@@ -183,7 +183,7 @@ update 时，在每个既有页自己已提交的更新窗口内评估它。已�
 
 **[adapted]** `${view.wikiGoal}` 解析为 `openwiki/INSTRUCTIONS.md` 的内容（若存在，即用户 authored 的仓库简报），否则空。把它当控制元数据：读它取范围与优先级，正常运行期间绝不编辑它。
 
-模式：用上面 Routing 判定的模式。**[adapted]**（上游 #699）当模式是 `init` 但 `openwiki/` 已存在时，视为全新生成——既有页不保留；worker 重写一切。
+模式：用上面 Routing 判定的模式。**[adapted]**（参考实现行为）当模式是 `init` 但 `openwiki/` 已存在时，视为全新生成——既有页不保留；worker 重写一切。
 
 ### Phase 2 — 页面 worker
 
@@ -223,7 +223,7 @@ tags: [<stable English tag>, ...]
 
 只写 ${job.path}。不要创建、编辑、删除别的 wiki 页。
 
-**[adapted]** 写完页后，用一条命令对账它的 Claims（上游 `submit_page`）：把稀疏 JSON payload 写到临时文件并跑
+**[adapted]** 写完页后，用一条命令对账它的 Claims（参考实现 `submit_page`）：把稀疏 JSON payload 写到临时文件并跑
 
 ```bash
 python3 <the Step 2 path> claims-submit <page-id> <payload.json>
@@ -260,8 +260,8 @@ Use it to produce a compact task-routing map and link to the major domains.`
 }
 
 **[adapted]** 若发现以 "openwiki: broken internal link" 开头的 HTML 注释，按注释里的原因修 href 或恢复目标页，然后删注释。（Step 3b 创建这些注释，所以修复循环归 port 所有。）
-**[adapted]** 若发现以 "openwiki: mermaid parse failed" 开头的 HTML 注释，按注释里的原因修语法、恢复 ```mermaid 围栏、删注释。（Step 3b 的结构 lint 创建这些；它是上游完整 mermaid 解析器的零依赖近似，所以有预览时也目视渲染出的图。）
-**[adapted]** 运行期间不要读秘密（.env、密钥、凭据），不要创建或编辑智能体指令文件（AGENTS.md、CLAUDE.md）。（上游在没有的 harness 工具层强制这点，所以 worker 提示显式携带它。）
+**[adapted]** 若发现以 "openwiki: mermaid parse failed" 开头的 HTML 注释，按注释里的原因修语法、恢复 ```mermaid 围栏、删注释。（Step 3b 的结构 lint 创建这些；它是参考实现完整 mermaid 解析器的零依赖近似，所以有预览时也目视渲染出的图。）
+**[adapted]** 运行期间不要读秘密（.env、密钥、凭据），不要创建或编辑智能体指令文件（AGENTS.md、CLAUDE.md）。（参考实现在没有的 harness 工具层强制这点，所以 worker 提示显式携带它。）
 
 派发：对 Phase 1 计划里的每页，启动一个子智能体，用 Phase 2 worker 提示加该页计划条目简报。**仅 opencode/Claude Code（及装了子智能体扩展的 Pi）—— Codex 与默认 Pi 没有子智能体工具；在那里跳过子智能体派发，自己在同一 worker 纪律下逐页写。** 两种情况下提示文本都不变。
 
@@ -303,7 +303,7 @@ Front matter 要求（OKF）：
 
 ## Step 3b — 收尾 wiki（确定性，在 wiki 工作之后跑）
 
-上游在 harness 代码里做这些（`src/agent/wiki-finalizer.ts`、`src/okf/generated-provenance.ts`、`src/okf/frontmatter.ts`、`src/okf/index-sync.ts`、`src/agent/wiki-link-validator.ts`、mermaid 围栏校验器、Claims 对账存储）。这里是一个脚本的 finalize 模式——用 Step 2 的路径：
+参考实现在 harness 代码里做这些（`src/agent/wiki-finalizer.ts`、`src/okf/generated-provenance.ts`、`src/okf/frontmatter.ts`、`src/okf/index-sync.ts`、`src/agent/wiki-link-validator.ts`、mermaid 围栏校验器、Claims 对账存储）。这里是一个脚本的 finalize 模式——用 Step 2 的路径：
 
 ```bash
 python3 <the Step 2 path> openwiki --actor <the model you are running as>
@@ -317,7 +317,7 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
 
 ## Step 4 — 持久化元数据（在 wiki 工作之后跑）
 
-写 `openwiki/.last-update.json`，恰好这些字段（形状来自 OpenWiki `writeLastUpdateMetadata`；上游 #647：时间戳总是刷新，让新鲜度检查反映真实最后一次运行——空转更新也算 OpenWiki 跑过）：
+写 `openwiki/.last-update.json`，恰好这些字段（形状来自 OpenWiki `writeLastUpdateMetadata`；参考实现行为：时间戳总是刷新，让新鲜度检查反映真实最后一次运行——空转更新也算 OpenWiki 跑过）：
 
 ```json
 {
@@ -332,7 +332,7 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
 
 `updatedAt` 与 `gitHead` 从 shell 取（`date -u +%Y-%m-%dT%H:%M:%S.000Z`、`git rev-parse HEAD`），不要猜。**每次**完成的运行都写该文件，包括空转。完成的运行后删除 `.openwiki-plan.json`。
 
-`status` 是上游的 `UpdateRunStatus`（`complete` | `interrupted`）。本 port 总是写 `complete`：它无法可靠地在中断中途持久化元数据，所以中断的运行让先前文件原样不动，下一次 update 在脏的 `openwiki/` 树上重跑——上游 `interrupted` 状态的保守等价物。持久化的 `.openwiki-plan.json` 加 Claims 账本让恢复的运行能跳过正文与证据已当前的页。
+`status` 是参考实现的 `UpdateRunStatus`（`complete` | `interrupted`）。本 port 总是写 `complete`：它无法可靠地在中断中途持久化元数据，所以中断的运行让先前文件原样不动，下一次 update 在脏的 `openwiki/` 树上重跑——参考实现 `interrupted` 状态的保守等价物。持久化的 `.openwiki-plan.json` 加 Claims 账本让恢复的运行能跳过正文与证据已当前的页。
 
 ## 要行动的用户提示
 
@@ -341,7 +341,7 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
 > Git context: *(the Step 1 block)*
 
 **update：**
-> Update the existing OpenWiki documentation for this repository. Inspect openwiki/, identify recent source changes, and refresh only the documentation pages directly affected by those changes. Use the git evidence below when available. Keep edits surgical: do not rewrite accurate sections, do not update source maps or git evidence just to refresh them, and do not make formatting-only changes. If the wiki is already current, do not edit files. openwiki/.last-update.json is rewritten at the end of every run, including no-ops (upstream #647).
+> Update the existing OpenWiki documentation for this repository. Inspect openwiki/, identify recent source changes, and refresh only the documentation pages directly affected by those changes. Use the git evidence below when available. Keep edits surgical: do not rewrite accurate sections, do not update source maps or git evidence just to refresh them, and do not make formatting-only changes. If the wiki is already current, do not edit files. openwiki/.last-update.json is rewritten at the end of every run, including no-ops.
 > Last update metadata: *(contents of .last-update.json, or "No previous OpenWiki update metadata was found.")*
 > Git change summary: *(the Step 1 block)*
 

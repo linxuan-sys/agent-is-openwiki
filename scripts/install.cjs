@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Zero-dependency installer for agent-is-openwiki (OpenWiki v0.9.1 skills port).
+// Zero-dependency installer for agent-is-openwiki (OpenWiki-style wiki skill).
 // Node builtins only. Symlinks the packaged skill directory into the host's
 // skill dir; the host discovers SKILL.md itself and runs the finalizer from there.
 "use strict";

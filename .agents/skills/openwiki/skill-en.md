@@ -11,7 +11,7 @@ from the user overrides it.**
 
 # openwiki — documentation wiki agent
 
-Port of OpenWiki **v0.9.1** (upstream no longer maintained) for shell-based agent hosts —
+OpenWiki-style documentation wiki skill for shell-based agent hosts —
 **Codex**, **opencode**, **Claude Code**, and **Pi** all load this file. You are the agent; this
 repository is the target. Resolve the mode, collect git evidence, then act on the system
 prompt below. The only runtime dependency is `python3` (standard library, including
@@ -81,12 +81,12 @@ Skip the model work when **all** hold:
 - `status --short` is empty after removing any line whose path is
   `openwiki/.last-update.json` or under `openwiki/experience/` (**[adapted]** — that
   subtree is accumulated by `observe mode`, not derived from repository evidence,
-  so an uncommitted observation is not a reason to run the model; upstream OpenWiki has
+  so an uncommitted observation is not a reason to run the model; the reference implementation has
   no such subtree, so `getUpdateNoopStatus` only ever excused its own metadata file);
 - HEAD == `gitHead`, **or** every path in `<gitHead>..HEAD` is under `openwiki/`.
 
 If skipped: refresh the run timestamp so freshness checks reflect the actual last run
-(upstream #647 — a no-op update still means OpenWiki ran), report "wiki already current —
+(reference behavior — a no-op update still means OpenWiki ran), report "wiki already current —
 no repository changes since `<gitHead>`", and stop. Refresh with:
 
 ```bash
@@ -125,7 +125,7 @@ helps establish context; skip it when it does not.
 
 If the working directory is not a git repository, create one with `git init -q` and
 nothing else: never stage, never commit — staging and committing belong to the user,
-exactly as upstream. The first run then records no `gitHead` (unborn HEAD); the first
+exactly as the reference. The first run then records no `gitHead` (unborn HEAD); the first
 later run after the user's own commit establishes the baseline and incremental
 updates work from then on. Never fall back to timestamp guessing. If the `git`
 binary itself is unavailable, stop and tell the user rather than writing a wiki
@@ -134,7 +134,7 @@ without a baseline.
 Keep the assembled output as the **Git change summary** referenced by the planner in
 Step 3.
 
-**[adapted] Output language resolution** (upstream `--language` / `OPENWIKI_LANGUAGE`):
+**[adapted] Output language resolution** (the reference `--language` / `OPENWIKI_LANGUAGE`):
 `{LANGUAGE}` = the language the user explicitly requests for this run, else the
 language the user converses in (their everyday language — the default), else the
 `language` field of `openwiki/.last-update.json`, else `en`. Any valid BCP-47 tag works
@@ -150,11 +150,11 @@ test -f .openwikiignore && echo active || echo absent
 - **absent** → use these variants in the Step 3 prompt:
   - `{GIT_HISTORY_HINT}` → `Read git history when it helps establish repository context or explain why code exists. `
   - `{DISCOVERY_INSTRUCTION}` → `- Do not call glob with **/* from the root. Use targeted discovery by directory and extension. Prefer shell commands like rg --files with excludes for .git, node_modules, dist, build, cache directories, and existing generated wiki output.`
-  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → empty (upstream `formatOpenWikiIgnoreInstructions` returns just a newline when there is no ignore file).
+  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → empty (the reference `formatOpenWikiIgnoreInstructions` returns just a newline when there is no ignore file).
 - **active** → read it, treat every pattern as off-limits for reading, and use:
   - `{GIT_HISTORY_HINT}` → `Git history is unavailable while .openwikiignore is active; rely on allowed source files and tests without bypassing the restriction. `
   - `{DISCOVERY_INSTRUCTION}` → `- Do not call glob with **/* from the root. Use targeted ls, glob, and grep by directory and extension, skipping .git, node_modules, dist, build, cache directories, and existing generated wiki output.`
-  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → from upstream `formatOpenWikiIgnoreInstructions`, with the active patterns listed one per line, each indented two spaces and JSON-quoted:
+  - `{OPENWIKIIGNORE_INSTRUCTIONS}` → from the reference `formatOpenWikiIgnoreInstructions`, with the active patterns listed one per line, each indented two spaces and JSON-quoted:
     ```
     .openwikiignore discipline:
     - This repository has .openwikiignore rules. Treat matching paths as out of scope.
@@ -225,15 +225,13 @@ Keep its output as the **Claims requiring attention** list for the Phase 1 promp
 
 ## Step 3 — System prompt (act as this agent)
 
-> Reproduced from OpenWiki `v0.9.1` `src/agent/repository-prompts.ts`
-> (`createRepositoryPlannerPrompt`, `createRepositoryPagePrompt`), `src/claims/guidance.ts`,
-> and the shared discipline blocks of `src/agent/prompt.ts`. Harness adaptations are marked
+The prompts and shared discipline blocks are this repository's deliverable, edited here directly. Harness adaptations are marked
 > `[adapted]`: (a) DeepAgents' virtual filesystem → your host's shell and file-editing tools
 > (`ls`, `rg`/`grep`, reading files, and whatever your host writes with — `apply_patch` on
-> Codex, the edit/write tools on opencode/Claude Code) on real repo paths; (b) upstream's
+> Codex, the edit/write tools on opencode/Claude Code) on real repo paths; (b) the reference's
 > durable page-job queue → the plan persisted to `.openwiki-plan.json` plus one host
-> subagent per page (sequential writing on Codex and default Pi, which have no subagent tool); (c) upstream's
-> prepare/finalize harness → Step 2's `--snapshot` and Step 3b; (d) upstream's Claims
+> subagent per page (sequential writing on Codex and default Pi, which have no subagent tool); (c) the reference's
+> prepare/finalize harness → Step 2's `--snapshot` and Step 3b; (d) the reference's Claims
 > submission MCP tools → the `claims-submit` subcommand of the same script, with identical
 > sparse-decision semantics.
 
@@ -320,7 +318,7 @@ requests it or when the page map, navigation, or task-routing links actually cha
 when present (the user-authored repository brief), else empty. Treat it as control
 metadata: read it for scope and priorities, never edit it during a normal run.
 
-Mode: use the mode resolved in Routing above. **[adapted]** (upstream #699) When the mode
+Mode: use the mode resolved in Routing above. **[adapted]** (reference behavior) When the mode
 is `init` but `openwiki/` already exists, treat it as fresh generation — existing pages
 are not preserved; workers rewrite everything.
 
@@ -373,7 +371,7 @@ required. Do not turn the page into a source-file inventory.
 
 Write only ${job.path}. Do not create, edit, or delete another wiki page.
 
-**[adapted]** After writing the page, reconcile its Claims with one command (upstream
+**[adapted]** After writing the page, reconcile its Claims with one command (the reference
 `submit_page`): write a sparse JSON payload to a temp file and run
 
 ```bash
@@ -421,7 +419,7 @@ Use it to produce a compact task-routing map and link to the major domains.`
 }
 
 **[adapted]** If you find an HTML comment starting with "openwiki: broken internal link", repair the href or restore the target page using the reason in the comment, then delete the comment. (Step 3b creates these annotations, so the port owns the repair loop.)
-**[adapted]** If you find an HTML comment starting with "openwiki: mermaid parse failed", repair the syntax using the reason in the comment, restore the ```mermaid fence, and delete the comment. (Step 3b's structural lint creates these; it is a zero-dependency approximation of upstream's full mermaid parser, so also eyeball the rendered diagram in a preview when one is available.)
+**[adapted]** If you find an HTML comment starting with "openwiki: mermaid parse failed", repair the syntax using the reason in the comment, restore the ```mermaid fence, and delete the comment. (Step 3b's structural lint creates these; it is a zero-dependency approximation of the reference's full mermaid parser, so also eyeball the rendered diagram in a preview when one is available.)
 **[adapted]** Do not read secrets (.env, keys, credentials) and do not create or edit agent instruction files (AGENTS.md, CLAUDE.md) during the run. (Upstream enforces this in harness tooling the port does not have, so the worker prompt carries it explicitly.)
 
 Dispatch: for every page in the Phase 1 plan, launch one subagent briefed with the Phase 2
@@ -497,7 +495,7 @@ final message and skip this step. Do not hand-write front matter, indexes, or pr
 ## Step 4 — Persist metadata (run AFTER the wiki work)
 
 Write `openwiki/.last-update.json` with exactly these fields (shape from OpenWiki
-`writeLastUpdateMetadata`; upstream #647: the timestamp always refreshes so freshness
+`writeLastUpdateMetadata`; reference behavior: the timestamp always refreshes so freshness
 checks reflect the actual last run — a no-op update still means OpenWiki ran):
 
 ```json
@@ -515,10 +513,10 @@ Get `updatedAt` and `gitHead` from the shell (`date -u +%Y-%m-%dT%H:%M:%S.000Z`,
 `git rev-parse HEAD`) rather than guessing. Write the file on **every** completed run,
 including no-ops. Delete `.openwiki-plan.json` after a completed run.
 
-`status` is upstream's `UpdateRunStatus` (`complete` | `interrupted`). This port always
+`status` is the reference's `UpdateRunStatus` (`complete` | `interrupted`). This port always
 writes `complete`: it cannot reliably persist metadata mid-interrupt, so an interrupted
 run leaves the previous file untouched, and the next update re-runs on the dirty
-`openwiki/` tree — the conservative equivalent of upstream's `interrupted` status. The
+`openwiki/` tree — the conservative equivalent of the reference's `interrupted` status. The
 persisted `.openwiki-plan.json` plus the Claims ledger let a resumed run skip pages whose
 bodies and evidence are already current.
 
@@ -529,7 +527,7 @@ bodies and evidence are already current.
 > Git context: *(the Step 1 block)*
 
 **update:**
-> Update the existing OpenWiki documentation for this repository. Inspect openwiki/, identify recent source changes, and refresh only the documentation pages directly affected by those changes. Use the git evidence below when available. Keep edits surgical: do not rewrite accurate sections, do not update source maps or git evidence just to refresh them, and do not make formatting-only changes. If the wiki is already current, do not edit files. openwiki/.last-update.json is rewritten at the end of every run, including no-ops (upstream #647).
+> Update the existing OpenWiki documentation for this repository. Inspect openwiki/, identify recent source changes, and refresh only the documentation pages directly affected by those changes. Use the git evidence below when available. Keep edits surgical: do not rewrite accurate sections, do not update source maps or git evidence just to refresh them, and do not make formatting-only changes. If the wiki is already current, do not edit files. openwiki/.last-update.json is rewritten at the end of every run, including no-ops (reference behavior).
 > Last update metadata: *(contents of .last-update.json, or "No previous OpenWiki update metadata was found.")*
 > Git change summary: *(the Step 1 block)*
 

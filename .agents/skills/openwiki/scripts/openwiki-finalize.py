@@ -4,7 +4,7 @@
 Upstream OpenWiki does this work in harness code: src/okf/frontmatter.ts
 (front matter), src/okf/index-sync.ts (directory indexes), and
 src/agent/wiki-link-validator.ts (link integrity). This port has no runtime, so
-the same work runs here as an explicit command step. Two more upstream harness
+the same work runs here as an explicit command step. Two more harness
 gates are approximated the same way: claims evidence reconciliation against the
 .openwiki-claims.db ledger (pass_claims) and a structural mermaid lint
 (pass_mermaid) -- neither parses anything for real, both only annotate.
@@ -41,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.10"
+VERSION = "0.9.11"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -859,7 +859,7 @@ STATE_FILENAME = ".openwiki-run.json"
 
 def state_path_for(wiki):
     """Repo-root provenance state: the directory holding the wiki, mirroring
-    upstream's `.run.json` beside the wiki rather than inside it."""
+    the `.run.json` beside the wiki rather than inside it."""
     return wiki.resolve().parent / STATE_FILENAME
 
 
@@ -872,7 +872,7 @@ _GENERATED_RE = re.compile(
 def _by_scalar(by):
     """Quote a producer id YAML would otherwise misread (flow glyphs or ': ').
 
-    Plain model ids stay bare, matching upstream's rendering byte for byte.
+    Plain model ids stay bare, matching the reference rendering byte for byte.
     """
     if any(c in by for c in "{}[]") or ": " in by:
         return '"%s"' % by.replace('"', '\\"')
@@ -1031,7 +1031,7 @@ def read_state(state_path):
     """Load the snapshot entries, or None when the file is missing/corrupt.
 
     A missing state file is conservative: the caller treats every page as
-    changed, matching upstream's migration behavior. It self-corrects on the
+    changed, matching the reference migration behavior. It self-corrects on the
     next run, which writes a fresh snapshot first.
     """
     try:
@@ -1462,13 +1462,13 @@ def print_issues(wiki):
 
 def utc_now():
     """One shared run timestamp, UTC ISO 8601 with seconds, matching the
-    `at` shape upstream writes (explicit UTC designator, no microseconds)."""
+    `at` shape the reference writes (explicit UTC designator, no microseconds)."""
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def pass_provenance(wiki, actor, at, state_path):
     """Stamp generated provenance per the snapshot. Runs LAST, after index
-    sync and link validation, exactly like upstream's `generated_provenance`
+    sync and link validation, exactly like the reference `generated_provenance`
     operation. Skips reserved files and unreadable pages, never failing."""
     snapshot = read_state(state_path)
     entries = {e["page"]: e for e in snapshot} if snapshot is not None else None

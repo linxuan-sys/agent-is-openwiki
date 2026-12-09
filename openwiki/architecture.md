@@ -1,7 +1,7 @@
 ---
 type: Architecture Overview
 title: Architecture — how a run executes
-description: The execution contract behind an agent-is-openwiki run — mode routing, the git-evidence/snapshot/system-prompt/finalize/metadata lifecycle, claims reconciliation, idempotence, root-agent-file behavior, upstream drift detection, and why no pass writes inside the experience layer while the root index still links to it.
+description: The execution contract behind an agent-is-openwiki run — mode routing, the git-evidence/snapshot/system-prompt/finalize/metadata lifecycle, claims reconciliation, idempotence, root-agent-file behavior, prompt provenance, and why no pass writes inside the experience layer while the root index still links to it.
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
 generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
 ---
@@ -36,13 +36,12 @@ That dispatch difference is the **only** place the hosts genuinely diverge, and 
 dispatch where the host has a subagent tool, sequential writing otherwise. The per-page worker
 prompt text is identical either way. Keeping one file is what makes that possible.
 
-`SKILL.md` reproduces OpenWiki `v0.9.0`'s planner + per-page-worker prompts **verbatim from
-upstream source** (extracted programmatically at port time; upstream is now frozen), with harness
+`SKILL.md` carries the planner + per-page-worker prompts as its deliverable (edited here directly; the project is independently maintained), with harness
 adaptations marked `[adapted]` inline: (a) DeepAgents' virtual filesystem → the host's native
-file tools on real paths; (b) upstream's durable page-job queue → the plan persisted to
+file tools on real paths; (b) the reference's durable page-job queue → the plan persisted to
 `.openwiki-plan.json` at the repository root plus one host subagent per page (sequential
-writing on hosts without a subagent tool); (c) upstream's prepare/finalize harness → Step 2's
-`--snapshot` and Step 3b; (d) upstream's Claims-submission MCP tools → the `claims-submit`
+writing on hosts without a subagent tool); (c) the reference's prepare/finalize harness → Step 2's
+`--snapshot` and Step 3b; (d) the reference's Claims-submission MCP tools → the `claims-submit`
 subcommand of the same python script, with identical sparse-decision semantics.
 
 ## Mode routing
@@ -72,7 +71,7 @@ how the request is phrased, or auto-detected from the presence of `openwiki/`.
 `SKILL.md` drives the model through a fixed sequence on every host.
 
 **Step 0 — pre-run no-op check** *(update mode only, and only when no extra instruction was
-given)*. Mirrors upstream `getUpdateNoopStatus` / `shouldCheckUpdateNoop`: skip the model work
+given)*. Mirrors the reference `getUpdateNoopStatus` / `shouldCheckUpdateNoop`: skip the model work
 when nothing relevant changed. Read `openwiki/.last-update.json`; if it has a `gitHead`, the run
 is skipped when **both** hold:
 - `git status --short` is empty after removing any line for `openwiki/.last-update.json` or
@@ -81,7 +80,7 @@ is skipped when **both** hold:
 - `HEAD == gitHead`, **or** every path in `gitHead..HEAD` is under `openwiki/`.
 
 With no recorded `gitHead`, this check is skipped and the run proceeds. When the check skips,
-the run still refreshes `updatedAt` in `.last-update.json` (upstream #647 — a no-op update
+the run still refreshes `updatedAt` in `.last-update.json` (the reference behavior — a no-op update
 still means OpenWiki ran) so freshness checks reflect the actual last run.
 
 **Step 1 — collect update context** (before any write; all `git --no-pager`, all read-only).
@@ -94,7 +93,7 @@ boundary for the whole run.
 
 If the working directory is **not a git repository**, the skill creates a baseline with
 `git init -q` and nothing else: never stages, never commits — staging and committing belong to
-the user, exactly as upstream. The first run then records no `gitHead` (unborn HEAD); the
+the user, exactly as the reference. The first run then records no `gitHead` (unborn HEAD); the
 first later run after the user's own commit establishes the baseline. Never fall back to
 timestamp guessing. If `git` itself is unavailable, the run stops rather than writing a wiki
 without a baseline.
@@ -124,7 +123,7 @@ reference, and a **claims preflight** (`python3 <finalizer> --issues`) surfaces 
 to the planner.
 
 **Step 3 — plan, then write pages.** The orchestrator first acts as the **planner**
-(upstream `createRepositoryPlannerPrompt`): explore the repo, design the smallest complete
+(the reference `createRepositoryPlannerPrompt`): explore the repo, design the smallest complete
 information architecture (hierarchical paths, `relatedPages` for navigation, quickstart
 required on init, `pages: []` allowed when an update needs nothing), and write the plan —
 path, title, purpose, seedPaths, relatedPages, instructions per page — to
@@ -140,16 +139,16 @@ it is scheduled only when changes after that baseline, current Claims issues, la
 rewriting, navigation changes, or cross-page consistency require work. Commit messages since
 a baseline are hints about where to look; current code remains the evidence.
 
-Then one **page worker** per planned page (upstream `createRepositoryPagePrompt`), each
+Then one **page worker** per planned page (the reference `createRepositoryPagePrompt`), each
 briefed with only its plan entry: update workers read the current page first and change only
 what repository evidence requires; every worker writes exactly one page and owns nothing else.
 
 Every page MUST begin with valid OKF v0.2 concept front matter (`type` required; `title`,
 `description`, `tags` recommended). Workers must not author `generated`, `verified`,
 `sources`, `timestamp`, or OpenWiki control fields — OpenWiki owns those. The
-skeleton-critic and QA-verifier subagent waves of the old v0.3.3 port are gone: upstream
+skeleton-critic and QA-verifier subagent waves of the old v0.3.3 port are gone: the reference
 deleted both subsystems, and the per-page worker model replaces them. The **diagram
-discipline** now comes from upstream's shared prompt blocks: where a runtime flow, lifecycle,
+discipline** now comes from the reference's shared prompt blocks: where a runtime flow, lifecycle,
 data model, or branching control flow is clearer as a picture, the page embeds a Mermaid
 fence (`sequenceDiagram` / `stateDiagram-v2` / `erDiagram` / `flowchart`), grounded in
 inspected source. The broken-link and mermaid repair loops are the port's own `[adapted]`
@@ -205,11 +204,11 @@ number it reports is the one users install by. Nothing parses this script's stdo
 banner costs nothing to add.
 
 **Step 4 — persist metadata.** Write `openwiki/.last-update.json` on **every** completed run,
-including no-ops (upstream #647):
+including no-ops (the reference behavior):
 ```json
 { "updatedAt": "<ISO 8601>", "command": "init|update", "gitHead": "<git rev-parse HEAD>", "model": "<model id>", "language": "<resolved language>", "status": "complete" }
 ```
-`status` is upstream's `UpdateRunStatus` (`complete` | `interrupted`). This port always writes
+`status` is the reference's `UpdateRunStatus` (`complete` | `interrupted`). This port always writes
 `complete`: it cannot persist metadata mid-interrupt, so an interrupted run leaves the previous
 file untouched and the next update re-runs on the dirty tree — the conservative equivalent of
 `interrupted`. The persisted `.openwiki-plan.json` plus the Claims ledger let a resumed run
@@ -226,7 +225,7 @@ Several independent mechanisms keep re-runs cheap and honest:
   refreshes its timestamp on a no-op, by design — and the tree hash the gate cares about
   excludes it.
 - **`gitHead` in `.last-update.json`** — the commit the *next* `update` diffs against. This
-  single file replaces upstream OpenWiki's SQLite checkpointer; durable crash-resume is
+  single file replaces the reference OpenWiki's SQLite checkpointer; durable crash-resume is
   intentionally dropped as unnecessary on these hosts. The single changed-paths window feeds
   the planner, which applies per-page baselines from `.openwiki-run.json` so already-updated
   pages are not regenerated.
@@ -261,8 +260,7 @@ Several independent mechanisms keep re-runs cheap and honest:
 
 ## Root agent-file wiring
 
-Upstream v0.9.0 repository prompts carry no security section — upstream enforces this in
-harness tooling the port does not have — so the port carries its own `[adapted]` line in the
+The reference repository prompts carry no security section — it is enforced in harness tooling this project does not have — so the skill carries its own `[adapted]` line in the
 worker prompt: a run does **not** read secrets (`.env`, keys, credentials) and does **not**
 create or edit agent instruction files (`AGENTS.md`, `CLAUDE.md`). `openwiki/INSTRUCTIONS.md`,
 when present, is the user-authored repository brief: the planner reads it as scope and
@@ -277,14 +275,14 @@ The repo-local gate (`hooks/openwiki-gate.sh` plus the CC/Codex/opencode hook wi
 removed: background auto-updates are banned by the maintainer. Wiki runs happen only on an
 explicit user request; the Step 0 no-op check inside the skill still skips unchanged trees.
 
-## Detecting upstream drift (removed)
+## Prompt provenance (drift tracking removed)
 
-Upstream is frozen, so the drift lock, the polling script and the weekly CI job were removed.
-The prompts in this repository are the deliverable and are edited here directly. What upstream
-ships and this port deliberately does not cover is recorded in the
-[README's Fidelity section](../README.md#fidelity): the personal-wiki output mode and its OAuth
-connectors, interactive chat, and upstream's own coding-agent installer (of which this port *is*
-the alternative distribution).
+This project is independently maintained. The drift lock, the polling script and the weekly CI
+job were removed: the prompts in this repository are the deliverable and are edited here
+directly. What this project deliberately does not cover is recorded in the
+[README's Scope section](../README.md#scope): the personal-wiki output mode and its OAuth
+connectors, interactive chat, and a coding-agent installer matrix (of which this skill *is* the
+alternative distribution).
 
 ## Headless / CI
 

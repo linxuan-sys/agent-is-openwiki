@@ -8,11 +8,12 @@
 
 ## What this is
 
-A **zero-runtime-dependency port of OpenWiki v0.9.1** (upstream no longer maintained) that runs
-inside any shell-based coding agent (Claude Code, Codex, opencode, Pi) instead of inside a dedicated CLI.
+A **zero-runtime-dependency documentation-wiki skill** for any shell-based coding agent
+(Claude Code, Codex, opencode, Pi): it generates and maintains an `openwiki/` wiki for the repository
+you are in. An independently maintained personal project.
 
-OpenWiki upstream is a Node program: it owns the agent loop, the model client, the page queue, the
-verification server and the visualizer. This port keeps the *method* and drops the *runtime*: the
+A dedicated wiki CLI would own the agent loop, the model client, the page queue, the verification
+server and the visualizer. This project keeps the *method* and drops the *runtime*: the
 procedure becomes a **skill document** the host agent reads and obeys, the deterministic checks become
 **one Python script** (standard library only, `sqlite3` included), and the browser preview becomes a
 **tiny static server** shipped prebuilt. The host agent supplies the model, the tools and the
@@ -25,21 +26,16 @@ wiki install <host>     # symlink the skill into the host's skills dir (+ a sess
 wiki view [wiki-dir]    # serve any openwiki/ directory in the browser with live reload
 ```
 
-## Background & lineage
+## Background & design
 
-1. **Upstream**: the OpenWiki program (no longer maintained) — TypeScript, LangChain/DeepAgents agent loop, per-page worker
-   isolation, a claims verification queue, SQLite checkpoints, an interactive TUI and a visualizer.
-2. **Community port**: a shell-oriented rewrite that extracted the upstream prompts verbatim and
-   replaced the runtime with host-agent orchestration plus a Python finalizer. This repository descends
-   from that port (see `LICENSE` for the original copyright, retained as MIT requires).
-3. **This distribution**: prompts re-extracted against upstream **v0.9.0** (upstream now frozen), the missing verification gates rebuilt as zero-dependency
-   approximations, the visualizer split out as `wiki view`, and the whole thing packaged as one npm
-   package whose only installed artifacts are text, one Python file and prebuilt JS.
+A dedicated wiki CLI is heavy: hundreds of MB of provider SDKs, a model client, a durable queue, a
+verification server — and personal-mode connectors aimed at foreign SaaS. Coding agents already have
+a model and file tools; what they lack is the *discipline*: planning, evidence, verification,
+idempotence. That discipline is text plus a few deterministic checks, and text is free to ship.
 
-Why port at all: the upstream CLI is heavy (hundreds of MB of provider SDKs) and its personal-mode
-connectors target foreign SaaS. Agents already have a model and file tools; what they lack is the
-*discipline* — planning, evidence, verification, idempotence. That discipline is text plus a few
-deterministic checks, and text is free to ship.
+So the method ships as three small pieces instead of one big program: a skill document the host
+agent obeys, one standard-library Python script for the deterministic gates, and a prebuilt static
+preview server. The installed artifacts are text, one Python file and prebuilt JS — nothing else.
 
 ## How it works
 
@@ -168,9 +164,9 @@ Requirements: a host agent with file tools; `python3` (any version with stdlib `
 for `wiki view` / `wiki install`. No API keys, no accounts, no network at runtime except the preview's
 CDN assets.
 
-## Fidelity vs upstream
+## Scope
 
-Covered faithfully: planner/page prompts (verbatim from v0.9.0), update windows and no-op logic,
+Covered faithfully: planner/page prompts, update windows and no-op logic,
 front-matter/index/link discipline, provenance stamps, language resolution, experience subtree rules,
 the visualizer.
 
@@ -179,8 +175,8 @@ reconciliation; the mermaid parser → structural lint with degradation; the per
 `.openwiki-plan.json`; worker isolation → host subagents where available.
 
 Not covered: personal knowledge wiki and its connectors (mail/X/Bilibili/… ), the interactive chat/TUI,
-the MCP server, upstream's installer/integration matrix, LangGraph checkpoint resume. Those belong to
-the upstream runtime, not to the method this port ships.
+an MCP server, an installer/integration matrix, checkpoint resume. Those belong to a dedicated
+runtime, not to the method this project ships.
 
 ## Repository layout
 
@@ -202,13 +198,12 @@ npm pack --dry-run           # inspect the shipped file list
 npm publish                  # prepublishOnly rebuilds view/dist first
 ```
 
-The upstream project is frozen; the prompts in this repository are the deliverable and are edited
-here directly.
+The prompts in this repository are the deliverable and are edited here directly.
 
 ## License
 
-MIT. Original port copyright retained in `LICENSE` as the license requires; modifications and this
-distribution are MIT as well.
+MIT. Copyright notices retained in `LICENSE` as the license requires; this project and its
+modifications are MIT as well.
 
 ---
 
@@ -216,11 +211,11 @@ distribution are MIT as well.
 
 ## 这是什么
 
-把 **OpenWiki v0.9.1 移植成零运行时依赖**的技能包（上游已停止维护），跑在任何
-shell 系编程智能体里（Claude Code、Codex、opencode、Pi），而不是跑在一个专用 CLI 里。
+**零运行时依赖的文档 wiki 技能**，面向任何 shell 系编程智能体（Claude Code、Codex、opencode、Pi）：
+为你所在的仓库生成并维护 `openwiki/` wiki。独立维护的个人项目。
 
-上游 OpenWiki 是一个 Node 程序：自己持有智能体循环、模型客户端、页面队列、校验服务器和可视化器。
-本移植保留**方法**、丢掉**运行时**：规程变成宿主智能体阅读并遵守的**技能文档**，确定性检查变成
+专用 wiki CLI 会自己持有智能体循环、模型客户端、页面队列、校验服务器和可视化器。
+本项目保留**方法**、丢掉**运行时**：规程变成宿主智能体阅读并遵守的**技能文档**，确定性检查变成
 **一个 Python 脚本**（只用标准库，含 `sqlite3`），浏览器预览变成**预构建好的小静态服务器**。
 模型、工具、子智能体都由宿主提供；这里不装任何模型客户端、不碰任何厂商 API。
 
@@ -231,18 +226,14 @@ wiki install <host>     # 把技能符号链接进宿主技能目录（+ 会话�
 wiki view [wiki-dir]    # 浏览器实时预览任意 openwiki/ 目录
 ```
 
-## 背景与来源
+## 背景与设计
 
-1. **上游**：OpenWiki 程序（已停止维护）——TypeScript、LangChain/DeepAgents 智能体循环、逐页 worker 隔离、
-   claims 校验队列、SQLite 断点、交互式 TUI 与可视化器。
-2. **社区 port**：面向 shell 的重写，逐字抽取上游提示词，用宿主智能体编排 + Python 收尾器替代运行时。
-   本仓库继承自该 port（原版权见 `LICENSE`，MIT 要求保留）。
-3. **本发行版**：提示词对着上游 **v0.9.0** 重抽（上游已冻结），缺失的校验闸
-   以零依赖近似重建，可视化器拆成 `wiki view`，整体打成一个 npm 包——安装产物只有文本、一个 Python
-   文件和预构建 JS。
+专用 wiki CLI 很重：几百 MB 的厂商 SDK、模型客户端、持久队列、校验服务器——个人模式连接器又面向
+国外 SaaS。编程智能体本来就有模型和文件工具，缺的是**纪律**：规划、证据、校验、幂等。纪律是文本加
+几个确定性检查，而文本分发免费。
 
-为什么要移植：上游 CLI 很重（几百 MB 的厂商 SDK），个人模式连接器又面向国外 SaaS。智能体本来就有模型
-和文件工具，缺的是**纪律**——规划、证据、校验、幂等。纪律是文本加几个确定性检查，而文本分发免费。
+所以方法以三个小部件交付，而不是一个大程序：宿主智能体遵守的技能文档、一个只用标准库的 Python
+收尾脚本、一个预构建的静态预览服务器。安装产物只有文本、一个 Python 文件和预构建 JS——别无其他。
 
 ## 怎么做的
 
@@ -352,16 +343,16 @@ wiki install claude                  # claude | pi | codex | opencode | other
 需求：带文件工具的宿主智能体；`python3`（任何带标准库 `sqlite3` 的版本）；Node ≥ 18（供 `wiki view` /
 `wiki install`）。不要 API key、不要账号；运行时除预览的 CDN 资产外不联网。
 
-## 与上游的保真度
+## 范围
 
-忠实覆盖：planner/page 提示词（v0.9.0 逐字）、更新窗与空转逻辑、front-matter/索引/链接纪律、出处盖章、
+忠实覆盖：planner/page 提示词、更新窗与空转逻辑、front-matter/索引/链接纪律、出处盖章、
 语言解析、experience 子树规矩、可视化器。
 
 以零依赖近似覆盖：claims 校验队列 → SQLite 账本 + 稀疏对账；mermaid 解析器 → 结构 lint + 降级；
 持久页面队列 → `.openwiki-plan.json`；worker 隔离 → 宿主子智能体（有则用）。
 
-不覆盖：个人知识 wiki 及其连接器（邮件/X/B 站/…）、交互式 chat/TUI、MCP 服务器、上游 installer/集成矩阵、
-LangGraph 断点续跑。那些属于上游运行时，不属于本移植分发的方法。
+不覆盖：个人知识 wiki 及其连接器（邮件/X/B 站/…）、交互式 chat/TUI、MCP 服务器、installer/集成矩阵、
+断点续跑。那些属于专用运行时，不属于本项目分发的方法。
 
 ## 仓库布局
 
@@ -383,8 +374,18 @@ npm pack --dry-run           # 检查 shipping 文件清单
 npm publish                  # prepublishOnly 先重建 view/dist
 ```
 
-上游已冻结；本仓库的提示词即交付物，直接在这里编辑。
+本仓库的提示词即交付物，直接在这里编辑。
 
 ## 许可证
 
-MIT。原 port 版权按许可证要求保留在 `LICENSE`；修改与本发行版同样 MIT。
+MIT。版权署名按许可证要求保留在 `LICENSE`；本项目及其修改同样 MIT。
+
+---
+
+## Acknowledgements / 致谢
+
+Thanks to the original OpenWiki authors and to the community port whose prompt work this project
+descended from. This repository is an independent personal project and carries no links back to them.
+
+感谢 OpenWiki 的原作者们，以及本项目的提示词工作所继承的社区 port。本仓库为独立维护的个人项目，
+不保留任何指向他们的链接。

@@ -1,15 +1,14 @@
 ---
 type: Entrypoint
 title: agent-is-openwiki — quickstart
-description: Entry point to the wiki — an OpenWiki v0.9.1 skills port for Claude Code, Codex, opencode, and pi that generates and maintains an openwiki/ documentation wiki for a target repository, shipped as the zero-dependency npm package agent-is-openwiki.
+description: Entry point to the wiki — an OpenWiki-style documentation wiki skill for Claude Code, Codex, opencode, and pi that generates and maintains an openwiki/ documentation wiki for a target repository, shipped as the zero-dependency npm package agent-is-openwiki.
 tags: [openwiki-cc, agent-is-openwiki, agent-port]
 generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
 ---
 
 # agent-is-openwiki — quickstart
 
-**agent-is-openwiki** is a native port of
-the upstream OpenWiki program (no longer maintained) for **Claude Code**,
+**agent-is-openwiki** is a zero-dependency wiki skill for **Claude Code**,
 **OpenAI Codex**, **opencode**, and **pi**: an agent that generates and maintains a
 documentation wiki (an `openwiki/` directory) for *any* repository — the same wiki you are
 reading now was produced by running it against this repo.
@@ -26,7 +25,7 @@ python3 script), packaged on npm with a browser preview on the side.
 
 | Path | Role |
 |---|---|
-| [`.agents/skills/openwiki/SKILL.md`](../.agents/skills/openwiki/SKILL.md) | The canonical agent definition for every host: full routing, the six-step lifecycle (Steps 0, 1, 2, 3, 3b, 4), and the verbatim upstream planner + per-page-worker prompts. The dispatch section is host-conditional: one subagent per page where the host has a subagent tool, sequential writing under the same worker discipline on Codex. |
+| [`.agents/skills/openwiki/SKILL.md`](../.agents/skills/openwiki/SKILL.md) | The canonical agent definition for every host: full routing, the six-step lifecycle (Steps 0, 1, 2, 3, 3b, 4), and the planner + per-page-worker prompts. The dispatch section is host-conditional: one subagent per page where the host has a subagent tool, sequential writing under the same worker discipline on Codex. |
 | [`.agents/skills/openwiki/commands/observe.md`](../.agents/skills/openwiki/commands/observe.md) | observe mode — appends one skill-worthy pattern candidate to `openwiki/experience/`. Excluded from every finalizer pass; never triggers a wiki run. |
 | [`.agents/skills/openwiki/commands/distill.md`](../.agents/skills/openwiki/commands/distill.md) | distill mode — reads `openwiki/experience/candidates/`, groups recurring patterns against `openwiki/experience/decisions.md`, and proposes skills for a person to approve. |
 | [`scripts/bin.cjs`](../scripts/bin.cjs) | The `wiki` CLI: `wiki view` (browser preview), `wiki install` / `wiki uninstall`. |
@@ -39,10 +38,10 @@ python3 script), packaged on npm with a browser preview on the side.
 The single source of truth for the agent's behavior is `.agents/skills/openwiki/SKILL.md`;
 it is the only agent definition, identical across hosts.
 
-> **This port ships as `0.9.1`, repository output mode; upstream is frozen at `v0.9.0`.** See
-> [Fidelity](../README.md#fidelity) for the zero-dependency approximations (sqlite3 claims ledger,
-> structural mermaid lint, plan-json page queue) and what this port deliberately does not cover
-> (personal output mode, the chat prompt, upstream's own installer).
+> **Repository output mode.** See [Scope](../README.md#scope) for the zero-dependency
+> approximations (sqlite3 claims ledger, structural mermaid lint, plan-json page queue) and what
+> this project deliberately does not cover (personal output mode, interactive chat, an installer
+> matrix).
 
 ## Install & run
 
@@ -107,22 +106,21 @@ shallow wiki.
 - **[experience-layer.md](experience-layer.md)** — the accumulating `openwiki/experience/`
   subtree that observe mode writes and distill mode proposes skills from, and why it is
   exempt from every wiki generation pass.
-- **[Fidelity to upstream](../README.md#fidelity)** — what is verbatim from OpenWiki's
+- **[Scope](../README.md#scope)** — what is covered verbatim from the reference
   source vs adapted for these harnesses, and why.
 
 ## Changing this repo
 
 - **Behavior of the agent** → edit [`SKILL.md`](../.agents/skills/openwiki/SKILL.md), the single
   definition. Keep the reproduced
-  system prompt faithful to upstream; mark harness adaptations explicitly (upstream marks them
+  system prompt faithful to the reference; mark harness adaptations explicitly (the reference marks them
   `[adapted]`).
 - **Packaging / version** → [`package.json`](../package.json) (bump `version` on any change that
   ships to installers — it is the only version string, and the finalizer's `VERSION` constant is
   pinned to it by `scripts/test_finalize.py`); `npm run build` compiles `view/`, `npm test` runs
   the finalizer tests.
 - **Editing the prompts** → update `SKILL.md` (and `skill-en.md`) and the
-  [Fidelity](../README.md#fidelity) section in the same change; upstream is frozen, so there is no
-  drift alarm to silence.
+  [Scope](../README.md#scope) section in the same change; the prompts are edited here directly.
 - **Finalizer logic** → [`scripts/openwiki-finalize.py`](../scripts/openwiki-finalize.py). The
   skill ships an identical twin at
   [`.agents/skills/openwiki/scripts/`](../.agents/skills/openwiki/scripts/) so installed-skill
