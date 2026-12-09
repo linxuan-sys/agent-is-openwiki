@@ -1,10 +1,9 @@
 ---
 description: Record a pattern worth a skill into openwiki/experience/
-argument-hint: "[what you observed]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob
 ---
 
-# /openwiki:observe — capture a skill-worthy pattern
+# observe mode — capture a skill-worthy pattern
 
 Appends exactly one candidate to `openwiki/experience/`. No finalizer pass writes
 inside the subtree and it is never planned, so nothing here is regenerated:
@@ -74,7 +73,7 @@ output, or the commit SHA>
 <what a skill would have done differently>
 ```
 
-A freshly observed candidate carries no `decided` key. `/openwiki:distill` adds
+A freshly observed candidate carries no `decided` key. `distill mode` adds
 `decided: accepted|rejected` and `decision_date: <ISO date>` to a candidate's
 front matter once it rules on it — never this command, and never before then.
 
@@ -90,7 +89,7 @@ front matter once it rules on it — never this command, and never before then.
 ## Do not
 
 - Write anywhere outside `openwiki/experience/`.
-- Propose or write a skill. That is `/openwiki:distill`, and it needs recurrence
+- Propose or write a skill. That is `distill mode`, and it needs recurrence
   this command cannot see.
 - File a working-style observation that would hold in any repository. Those belong
   in engram's personal scope, not in this repository's wiki.

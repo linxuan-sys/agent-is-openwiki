@@ -39,7 +39,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # silence, the last being a 0.5.x finalizer regenerating an authored
 # openwiki/experience/index.md and stamping its candidates. Nothing parses
 # this script's stdout, so the banner is free to add and turns "why did it do
-# that" into one line of output. Must match .claude-plugin/plugin.json --
+# that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
 VERSION = "0.9.1"
 

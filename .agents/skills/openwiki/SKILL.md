@@ -83,7 +83,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 Skip the model work when **all** hold:
 - `status --short` is empty after removing any line whose path is
   `openwiki/.last-update.json` or under `openwiki/experience/` (**[adapted]** — that
-  subtree is accumulated by `/openwiki:observe`, not derived from repository evidence,
+  subtree is accumulated by `observe mode`, not derived from repository evidence,
   so an uncommitted observation is not a reason to run the model; upstream OpenWiki has
   no such subtree, so `getUpdateNoopStatus` only ever excused its own metadata file);
 - HEAD == `gitHead`, **or** every path in `<gitHead>..HEAD` is under `openwiki/`.
@@ -275,7 +275,7 @@ Populate relatedPages with the most useful conceptual and workflow neighbors so
 the resulting wiki is navigable across system boundaries. The quickstart must
 route readers through the hierarchy; generated index pages will provide folder
 navigation and must not be included in the plan. The /openwiki/experience/
-subtree is an accumulated experience layer written by /openwiki:observe, not
+subtree is an accumulated experience layer written by observe mode, not
 documentation derived from repository evidence, so never include a page under it in the plan.
 
 Init MUST include /openwiki/quickstart.md. Update MUST NOT delete quickstart. If
@@ -409,7 +409,7 @@ Claims reconciliation rules:
 - The final page body and reconciled Claim set must agree.
 
 ${
-  job.path === "/openwiki/quickstart.md"
+  job.path.replace(/^\//, "") === "openwiki/quickstart.md"
     ? `The complete planned page map is:
 ${JSON.stringify(
         allPages.map(({ path, title, purpose }) => ({ path, title, purpose })),
@@ -446,7 +446,7 @@ Diagram discipline:
 - Ground every diagram in inspected source. Do not invent participants, states, entities, or relationships the code does not support.
 - Keep diagrams accurate on update runs. A stale diagram is a stale claim, not existing structure to preserve: fix it in the same edit as the surrounding prose.
 - Add a diagram wherever a page documents a request or runtime flow, a call sequence, a lifecycle or state machine, or a data model. These are the high-value cases, and a typical repository wiki has several of them, not one overall. Skip pages that are navigation, reference tables, or configuration. Prefer a few strong diagrams over decorating every page, and give each a one-line caption.
-- When the `agent-is-openwiki` package is installed, `openwiki-view openwiki` (or `npx agent-is-openwiki openwiki`) opens the built-in browser preview, which renders mermaid; use it to eyeball diagrams before finishing.
+- When the `agent-is-openwiki` package is installed, `wiki view openwiki` (or `npx agent-is-openwiki view openwiki`) opens the built-in browser preview, which renders mermaid; use it to eyeball diagrams before finishing.
 
 Index discipline:
 - Directory index.md files are generated deterministically after the run. Do not create or edit them yourself.

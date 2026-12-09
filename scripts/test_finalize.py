@@ -1248,7 +1248,7 @@ class TestFinalizerResolution(unittest.TestCase):
     """The documented resolution must reject a stale candidate.
 
     A machine can hold several installs at different versions (a hand-copied
-    ~/.agents skill alongside the plugin). Picking by path order alone hands the
+    ~/.agents skill alongside a checkout). Picking by path order alone hands the
     agent a finalizer that rejects --snapshot mid-run, so it degrades silently
     instead of failing. Resolution must probe for the capability it will use.
     """
@@ -1269,7 +1269,6 @@ class TestFinalizerResolution(unittest.TestCase):
 
     def _resolve(self, doc):
         env = dict(os.environ)
-        env["CLAUDE_PLUGIN_ROOT"] = str(self.tmp / "plugin")
         env["HOME"] = str(self.tmp / "home")
         out = subprocess.run(
             ["sh", "-c", _resolution_snippet(doc)],
@@ -1281,30 +1280,16 @@ class TestFinalizerResolution(unittest.TestCase):
     def test_stale_candidate_is_skipped_for_a_current_one(self):
         for doc in DOC_PAIR:
             with self.subTest(doc=doc):
-                self._plant("plugin/scripts/openwiki-finalize.py", self.STALE)
+                self._plant("home/.agents/skills/openwiki/scripts/openwiki-finalize.py", self.STALE)
                 current = self._plant("repo/scripts/openwiki-finalize.py", self.CURRENT)
                 self.assertEqual(self._resolve(doc), str(current.relative_to(self.tmp / "repo")))
 
     def test_resolves_to_nothing_when_every_candidate_is_stale(self):
         for doc in DOC_PAIR:
             with self.subTest(doc=doc):
-                self._plant("plugin/scripts/openwiki-finalize.py", self.STALE)
+                self._plant("home/.agents/skills/openwiki/scripts/openwiki-finalize.py", self.STALE)
                 self._plant("repo/scripts/openwiki-finalize.py", self.STALE)
                 self.assertEqual(self._resolve(doc), "")
-
-    def test_survives_strict_shell_with_no_plugin_root(self):
-        """The repo ships a `set -eu` hook; an unset CLAUDE_PLUGIN_ROOT must not abort."""
-        for doc in DOC_PAIR:
-            with self.subTest(doc=doc):
-                self._plant("repo/scripts/openwiki-finalize.py", self.CURRENT)
-                env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
-                env["HOME"] = str(self.tmp / "home")
-                out = subprocess.run(
-                    ["sh", "-euc", _resolution_snippet(doc)],
-                    cwd=self.tmp / "repo", env=env, capture_output=True, text=True,
-                )
-                self.assertEqual(out.returncode, 0, out.stderr)
-                self.assertEqual(out.stdout.strip(), "scripts/openwiki-finalize.py")
 
     def test_repo_source_wins_over_a_global_skill_install(self):
         """A checkout beats a hand-installed global copy."""
@@ -1312,7 +1297,7 @@ class TestFinalizerResolution(unittest.TestCase):
             with self.subTest(doc=doc):
                 self._plant("home/.agents/skills/openwiki/scripts/openwiki-finalize.py", self.CURRENT)
                 self._plant("repo/scripts/openwiki-finalize.py", self.CURRENT)
-                env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+                env = dict(os.environ)
                 env["HOME"] = str(self.tmp / "home")
                 out = subprocess.run(
                     ["sh", "-c", _resolution_snippet(doc)],

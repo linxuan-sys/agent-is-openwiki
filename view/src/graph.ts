@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { WikiEdge, WikiGraph, WikiMeta, WikiNode } from "./graph-types.js";
 
-export type { WikiEdge, WikiGraph, WikiMeta, WikiNode } from "./graph-types.js";
+export type { WikiGraph } from "./graph-types.js";
 
 /**
  * A raw frontmatter map: each key is either a scalar string or a string list.

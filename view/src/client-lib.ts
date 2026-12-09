@@ -67,13 +67,10 @@ export function escapeHtml(value: string): string {
  * Map each distinct node type to a palette color by its position in the list, so
  * the graph and legend agree on colors and they stay stable across reloads.
  */
-export function colorsForTypes(
-  types: readonly string[],
-  palette: readonly string[] = PALETTE,
-): Record<string, string> {
+export function colorsForTypes(types: readonly string[]): Record<string, string> {
   const colors: Record<string, string> = {};
   types.forEach((type, i) => {
-    colors[type] = palette[i % palette.length];
+    colors[type] = PALETTE[i % PALETTE.length];
   });
   return colors;
 }

@@ -1,10 +1,9 @@
 ---
 description: Propose skills from recurring patterns in openwiki/experience/
-argument-hint: "[optional: a slug to focus on]"
 allowed-tools: Bash, Read, Write, Edit, Grep, Glob
 ---
 
-# /openwiki:distill — propose skills from accumulated patterns
+# distill mode — propose skills from accumulated patterns
 
 Reads `openwiki/experience/candidates/`, groups by recurrence, and proposes skills.
 It proposes; a person approves and writes. WikiSkill's proposer is autonomous
@@ -29,7 +28,7 @@ so recurrence and evidence stand in for it, and a human makes the call.
    already ruled on, independent of what `decisions.md` says, so it counts
    toward nothing. Then count distinct entries across the remaining members'
    `sessions` list — each entry is a real session identifier per
-   `/openwiki:observe`'s one-entry-per-session rule, so counting them is counting
+   `observe mode`'s one-entry-per-session rule, so counting them is counting
    sessions, not edits.
    - **Two or more distinct sessions** → propose.
    - **One session** → leave it as a candidate. Do not propose it, and do not

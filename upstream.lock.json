@@ -48,10 +48,12 @@
   "notCovered": {
     "src/agent/prompts/personal.ts": "personal-wiki output mode (outputMode: local-wiki); a different product from repository documentation",
     "CODE_SYSTEM_PROMPTS.chat": "interactive chat; this port auto-routes between init and update instead",
-    "--language flag": "no slash-command equivalent, so language is omitted from run metadata",
-    "src/claims/*, src/okf/claim-sources.ts, src/okf/claims-verification.ts": "grounded claims with machine verification (claims store, evidence resolvers); a prompt-only port cannot provide them, so workers write pages directly",
-    "src/generation/*": "durable resumable page jobs and .run.json persistence; the port runs in one session and plans updates from the last recorded gitHead",
-    "src/mermaid/*": "mermaid fence parse-validation; Python's standard library cannot parse mermaid, and the repository prompts carry no diagram discipline to lose",
     "src/integrations/*": "upstream's own coding-agent installer; this port is the alternative distribution"
+  },
+  "approximations": {
+    "--language flag": "language resolution lives in SKILL.md (request > .last-update.json > en) and is written back to run metadata",
+    "src/claims/*, src/okf/claim-sources.ts, src/okf/claims-verification.ts": "sqlite claims ledger (.openwiki-claims.db) with sparse claims-submit reconciliation and hash-based stale detection; no server-side evidence resolver",
+    "src/generation/*": "durable plan persisted as .openwiki-plan.json and resumed by the orchestrating agent; no separate worker processes",
+    "src/mermaid/*": "structural mermaid lint in openwiki-finalize.py (family/arrow/bracket checks) with degrade-to-text on failure; not a real mermaid parser"
   }
 }

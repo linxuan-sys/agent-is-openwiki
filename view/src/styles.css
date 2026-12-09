@@ -13,8 +13,6 @@
   --lc-blue-bg: #e5f4ff;
   --lc-lime: #e3ff8f;
   --lc-rose: #b27d75;
-  --lc-pink: #c78ead;
-  --lc-lavender: #d5c3f7;
   /* semantic (dark default) */
   --bg: var(--lc-dark);
   --panel: var(--lc-card);
@@ -114,33 +112,6 @@ a:hover {
 }
 .spacer {
   flex: 1;
-}
-.control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-input.search,
-select.filter {
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  padding: 8px 12px;
-  outline: none;
-  transition: border-color 0.15s ease;
-}
-input.search {
-  width: 220px;
-}
-input.search:focus,
-select.filter:focus {
-  border-color: var(--lc-blue);
-}
-input.search::placeholder {
-  color: var(--muted);
 }
 .icon-btn {
   display: inline-flex;
@@ -651,29 +622,6 @@ hr.rule {
 .toast.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-/* 3D graph node tooltip (rendered by 3d-force-graph on hover) */
-.gtip {
-  font-family: "Inter", sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--lc-dark-text);
-  background: var(--lc-blue);
-  padding: 6px 11px;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  display: flex;
-  flex-direction: column;
-}
-.gtip span {
-  margin-top: 3px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(3, 7, 16, 0.62);
 }
 
 /* Controls hint, stacked above the legend inside .graph-overlay */
