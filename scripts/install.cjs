@@ -91,6 +91,16 @@ function ours(link) {
 // Base64 keeps the inline code free of shell metacharacters ($, backticks,
 // quotes) on every OS: the hook command is a plain double-quoted string.
 const CC_HOOK_CMD = `node -e "eval(Buffer.from('${Buffer.from(HOOK_INLINE).toString("base64")}','base64').toString())"`;
+
+// Older installs wrote a file-path command; recognize those too so uninstall
+// never leaves a hook pointing at a deleted script.
+function isOurHookCommand(cmd) {
+  return (
+    cmd === CC_HOOK_CMD ||
+    String(cmd).includes("cc-session-start.cjs") ||
+    String(cmd).includes("openwiki-wiki-context")
+  );
+}
 const PI_EXT_MARKER = "// agent-is-openwiki: wiki context hook";
 const PI_EXT_NAME = "openwiki-wiki-context.ts";
 
@@ -111,7 +121,7 @@ function installCcHook() {
   const settings = readJson(file);
   settings.hooks = settings.hooks || {};
   const list = (settings.hooks.SessionStart = settings.hooks.SessionStart || []);
-  const present = list.some((e) => (e.hooks || []).some((h) => h.command === CC_HOOK_CMD));
+  const present = list.some((e) => (e.hooks || []).some((h) => isOurHookCommand(h.command)));
   if (present) {
     console.log(`hook already present: ${file}`);
     return;
@@ -129,7 +139,7 @@ function uninstallCcHook() {
   const list = settings.hooks && settings.hooks.SessionStart;
   if (!Array.isArray(list)) return;
   const next = list
-    .map((e) => ({ ...e, hooks: (e.hooks || []).filter((h) => h.command !== CC_HOOK_CMD) }))
+    .map((e) => ({ ...e, hooks: (e.hooks || []).filter((h) => !isOurHookCommand(h.command)) }))
     .filter((e) => (e.hooks || []).length > 0);
   if (next.length === list.length) {
     console.log(`hook not present: ${file}`);
@@ -184,7 +194,7 @@ function installCodexHook() {
   const doc = readJson(file);
   doc.hooks = doc.hooks || {};
   const list = (doc.hooks.SessionStart = doc.hooks.SessionStart || []);
-  if (list.some((e) => (e.hooks || []).some((h) => h.command === CC_HOOK_CMD))) {
+  if (list.some((e) => (e.hooks || []).some((h) => isOurHookCommand(h.command)))) {
     console.log(`hook already present: ${file}`);
     return;
   }
@@ -200,7 +210,7 @@ function uninstallCodexHook() {
   const doc = readJson(file);
   const list = (doc.hooks && doc.hooks.SessionStart) || [];
   const next = list
-    .map((e) => ({ ...e, hooks: (e.hooks || []).filter((h) => h.command !== CC_HOOK_CMD) }))
+    .map((e) => ({ ...e, hooks: (e.hooks || []).filter((h) => !isOurHookCommand(h.command)) }))
     .filter((e) => (e.hooks || []).length > 0);
   if (next.length === list.length) {
     console.log(`hook not present: ${file}`);
