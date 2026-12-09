@@ -31,4 +31,4 @@ if [ -n "$last" ] && [ -z "$dirty" ]; then
   [ -z "$(git diff --name-only "$last..$head" | grep -v '^openwiki/' || true)" ] && exit 0
 fi
 
-OPENWIKI_HOOK=1 setsid claude -p '/openwiki:wiki update' --permission-mode acceptEdits >/dev/null 2>&1 &
+OPENWIKI_HOOK=1 setsid claude -p 'update the openwiki wiki for this repository' --permission-mode acceptEdits >/dev/null 2>&1 &

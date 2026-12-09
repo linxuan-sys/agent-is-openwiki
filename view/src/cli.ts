@@ -6,7 +6,7 @@
 import path from "node:path";
 import { runVisualizeServer } from "./server.js";
 
-const USAGE = `openwiki-view [wiki-dir] [options]
+const USAGE = `wiki view [wiki-dir] [options]
 
 Options:
   --port <n>   Preferred port (default 4321, increments when busy)

@@ -16,9 +16,10 @@ When working in this repository, read the OpenWiki quickstart first, then follow
 
 ## Releasing
 
-- Bump `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on any change
-  that ships to installers — it is the only version string in the repo. Without a bump,
-  `/plugin update` reports "already at the latest version" and nobody receives the change.
+- Bump `version` in [`package.json`](package.json) on any change
+  that ships to installers — it is the only version string in the repo, and
+  `scripts/test_finalize.py` pins the finalizer's `VERSION` constant to it. Without a
+  bump, `npm update -g` reports "already at the latest version" and nobody receives the change.
 - Track upstream's `major.minor`: a port of OpenWiki `v0.5.x` is version `0.5.z`. `trackedVersion`
   in [`upstream.lock.json`](upstream.lock.json) is the source of truth for which upstream release
   the port reproduces.

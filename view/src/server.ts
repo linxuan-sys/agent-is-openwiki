@@ -294,7 +294,7 @@ function openBrowser(url: string): void {
  * Print the startup banner: where the wiki lives, the URL, and how to stop.
  */
 function printBanner(wikiRoot: string, url: string): void {
-  process.stdout.write(`\n  openwiki-view\n`);
+  process.stdout.write(`\n  wiki view\n`);
   process.stdout.write(`  wiki:  ${wikiRoot}\n`);
   process.stdout.write(`  open:  \x1b[36m${url}\x1b[0m\n`);
   process.stdout.write(

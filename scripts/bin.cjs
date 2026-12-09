@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// agent-is-openwiki — one command: preview a wiki, or install the skill into a host.
+// agent-is-openwiki — one command: wiki.
+//   wiki view [wiki-dir]      preview an openwiki/ wiki in the browser
+//   wiki install <host>       symlink the skill into a coding agent's skill dir
 // Zero runtime dependencies: Node builtins + python3 (standard library) only.
 "use strict";
 const args = process.argv.slice(2);
@@ -7,19 +9,23 @@ const cmd = args[0];
 
 if (cmd === "install" || cmd === "uninstall") {
   require("./install.cjs");
-} else if (cmd === "help" || cmd === "--help" || cmd === "-h") {
-  console.log(`openwiki-view — OpenWiki v0.9.1 skills port (npm: agent-is-openwiki) + wiki preview
-
-  openwiki-view [wiki-dir] [--port N] [--no-open]   preview an openwiki/ wiki in the browser
-  openwiki-view install [claude|codex|all] [--project] [--dir NAME]
-  openwiki-view uninstall [claude|codex|all] [--project] [--dir NAME]
-
-The skill (SKILL.md + scripts/openwiki-finalize.py) is what your coding agent
-loads; the preview command is for humans. No npm runtime dependencies.
-`);
-} else {
+} else if (cmd === "view") {
+  process.argv.splice(2, 1);
   import("../view/dist/cli.js").catch((err) => {
-    console.error(`openwiki-view: ${err.message}`);
+    console.error(`wiki: ${err.message}`);
     process.exit(1);
   });
+} else if (cmd === "help" || cmd === "--help" || cmd === "-h" || cmd === undefined) {
+  console.log(`wiki — OpenWiki v0.9.1 skills port (npm: agent-is-openwiki)
+
+  wiki view [wiki-dir] [--port N] [--no-open]   preview an openwiki/ wiki in the browser
+  wiki install [claude|codex|opencode|all]      symlink the skill into the host skill dir
+  wiki uninstall [claude|codex|opencode|all]    remove those symlinks
+
+The skill (SKILL.md + scripts/openwiki-finalize.py) is what your coding agent
+loads; wiki view is for humans. No npm runtime dependencies, no slash commands.
+`);
+} else {
+  console.error(`wiki: unknown command: ${cmd} (try: wiki help)`);
+  process.exit(1);
 }

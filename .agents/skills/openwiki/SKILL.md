@@ -15,8 +15,7 @@ prompt below. The only runtime dependency is `python3` (standard library, includ
 Where the hosts differ, this file says so inline. The only real difference is subagents:
 opencode and Claude Code have a Task tool, Codex does not. Everything else — the system
 prompt, the git commands, the `.last-update.json` shape, the idempotence logic — is
-identical across hosts, and identical to the Claude Code port in `commands/wiki.md`,
-which stays authoritative when they disagree.
+identical across hosts. This file is the single authoritative agent definition.
 
 ## Mode resolution
 
@@ -170,8 +169,7 @@ First locate the finalizer. It ships with every install layout, but not always a
 path, and the working directory is the *target* repository rather than the install:
 
 ```bash
-for c in "${CLAUDE_PLUGIN_ROOT:-}/scripts/openwiki-finalize.py" \
-         scripts/openwiki-finalize.py \
+for c in scripts/openwiki-finalize.py \
          .claude/skills/openwiki/scripts/openwiki-finalize.py \
          .agents/skills/openwiki/scripts/openwiki-finalize.py \
          "$HOME/.claude/skills/openwiki/scripts/openwiki-finalize.py" \
@@ -184,9 +182,8 @@ The loop probes each candidate for the `--snapshot` flag this step needs, then s
 the first one that has it. That matters because a machine can hold several installs at
 different versions — a hand-copied `~/.agents` skill next to the plugin, say — and only
 a probe tells them apart. Do not substitute `ls`: it sorts its operands, the `eza` alias
-many users install does not, so the winner would vary by shell. Order matters: a plugin
-install wins when `CLAUDE_PLUGIN_ROOT` is set, since that is the copy the host manages;
-otherwise a repository's own `scripts/` is preferred over a hand-installed global skill,
+many users install does not, so the winner would vary by shell. Order matters: a
+repository's own `scripts/` is preferred over a hand-installed global skill,
 which is the copy most likely to have gone stale. Remember the path it prints; Step 3b
 uses the same one.
 

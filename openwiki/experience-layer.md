@@ -133,7 +133,7 @@ planner prompt carries one sentence, alongside the existing exclusion for genera
 > /openwiki:observe, not documentation derived from repository evidence, so never include a
 > page under it in the plan.
 
-It lives in both ports, which carry the same planner text: `commands/wiki.md:207` (Claude Code,
+It lives in both ports, which carry the same planner text: `SKILL.md` (planner block,
 authoritative) and `.agents/skills/openwiki/SKILL.md:223` (Codex, opencode). Editing one without
 the other is the standard drift hazard in this repository, and the test below catches it.
 
@@ -199,7 +199,7 @@ acquires one — that is Guard 1 working. These pages are authored, not generate
 ## The two commands
 
 **`/openwiki:observe`** (`commands/observe.md`) appends exactly one candidate, in-session, when
-someone hits friction worth keeping. Feeding it from the friction a `/openwiki:wiki` run's Phase 2
+someone hits friction worth keeping. Feeding it from the friction a `the wiki skill` run's Phase 2
 workers hit — the evidence a worker needed that its `seedPaths` did not provide — is not wired in
 this release: the worker prompt has no friction-reporting step, so nothing captures it. Wiring
 that in would mean changing the Phase 2 worker prompt, whose contract intentionally ends "Write
@@ -271,14 +271,14 @@ All in `scripts/test_finalize.py`:
   the pass that broke.
 - **`TestVersionBanner`** (line 400) runs the CLI as a subprocess and asserts the version line
   reaches stdout on a normal run, in `--snapshot` mode, and on the no-such-directory early
-  return. A fourth case pins `VERSION` to `.claude-plugin/plugin.json`, so the number the script
+  return. A fourth case pins `VERSION` to `package.json`, so the number the script
   reports is always the one users install by.
 - **`TestIdempotence.test_a_populated_experience_layer_stays_byte_identical`** (line 818) runs the
   full CLI twice — snapshot then finalize, twice over — and compares every `.md` byte for byte.
   This is the end-to-end version: it would catch an exclusion that holds for one pass but leaks
   through the interaction of several.
 - **`TestDocClaims.test_planner_is_told_never_to_plan_the_experience_subtree`** (line 1360)
-  asserts the planner sentence is present in **both** `commands/wiki.md` and
+  asserts the planner sentence is present in **both** `SKILL.md` and
   `.agents/skills/openwiki/SKILL.md`, which is the guard against the two ports drifting apart.
 - **`TestShippedCopy`** (line 1189) asserts the finalizer shipped under
   `.agents/skills/openwiki/scripts/` matches `scripts/` — so a change to `EXCLUDED_DIRS` that is

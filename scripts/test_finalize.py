@@ -436,12 +436,12 @@ class TestVersionBanner(TempWiki):
         self.assertEqual(r.returncode, 0)
         self.assertIn("openwiki-finalize: version %s" % finalize.VERSION, r.stdout)
 
-    def test_version_matches_the_plugin_manifest(self):
-        """The manifest is the version users install by. A VERSION constant
+    def test_version_matches_the_npm_manifest(self):
+        """The npm manifest is the version users install by. A VERSION constant
         that drifts from it would report a number nobody can act on."""
         repo = pathlib.Path(__file__).parent.parent
         manifest = json.loads(
-            (repo / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+            (repo / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(finalize.VERSION, manifest["version"])
 
 
@@ -1199,10 +1199,6 @@ class TestShippedCopy(unittest.TestCase):
     SHIPPED_PAIRS = [
         ("scripts/openwiki-finalize.py",
          ".agents/skills/openwiki/scripts/openwiki-finalize.py"),
-        ("commands/observe.md",
-         ".agents/skills/openwiki/commands/observe.md"),
-        ("commands/distill.md",
-         ".agents/skills/openwiki/commands/distill.md"),
     ]
 
     def test_shipped_copies_are_byte_identical_to_their_canonical_source(self):
@@ -1215,24 +1211,17 @@ class TestShippedCopy(unittest.TestCase):
                 self.assertTrue(shipped.exists(), "missing shipped copy: %s" % shipped)
                 self.assertEqual(canonical.read_bytes(), shipped.read_bytes())
 
-    def test_every_command_except_wiki_has_a_shipped_twin(self):
-        """SHIPPED_PAIRS is hand-maintained, so a new commands/foo.md with no
-        twin entry would pass every other test in this suite silently.
-        commands/wiki.md is excluded: its counterpart is SKILL.md, an
-        adapted port already covered by DOC_PAIR, not a byte-identical twin.
-        """
+    def test_skill_mode_docs_ship_inside_the_skill(self):
+        """observe/distill are mode docs, not slash commands: they live inside the
+        skill directory so every install layout carries them, with no repo-root
+        commands/ twin to drift from."""
         repo = pathlib.Path(__file__).parent.parent
-        shipped_names = {pathlib.Path(c).name for c, _ in self.SHIPPED_PAIRS
-                          if c.startswith("commands/")}
-        command_files = {p.name for p in (repo / "commands").glob("*.md")}
-        command_files.discard("wiki.md")
-        self.assertEqual(
-            command_files, shipped_names,
-            "commands/ has files with no entry in SHIPPED_PAIRS: %s"
-            % (command_files - shipped_names))
+        names = {p.name for p in
+                 (repo / ".agents/skills/openwiki/commands").glob("*.md")}
+        self.assertEqual(names, {"observe.md", "distill.md"})
 
 
-DOC_PAIR = ("commands/wiki.md", ".agents/skills/openwiki/SKILL.md")
+DOC_PAIR = (".agents/skills/openwiki/SKILL.md",)
 
 
 def _resolution_snippet(doc):
@@ -1250,7 +1239,7 @@ def _resolution_snippet(doc):
         if cur is not None:
             cur.append(line)
     for b in blocks:
-        if "openwiki-finalize.py" in b and "CLAUDE_PLUGIN_ROOT" in b:
+        if "openwiki-finalize.py" in b and "for c in" in b:
             return b
     raise AssertionError("no resolution block found in %s" % doc)
 
@@ -1317,16 +1306,8 @@ class TestFinalizerResolution(unittest.TestCase):
                 self.assertEqual(out.returncode, 0, out.stderr)
                 self.assertEqual(out.stdout.strip(), "scripts/openwiki-finalize.py")
 
-    def test_plugin_root_wins_over_repo_source_when_both_are_current(self):
-        """Documented precedence: the host-managed plugin copy outranks a repo checkout."""
-        for doc in DOC_PAIR:
-            with self.subTest(doc=doc):
-                plugin = self._plant("plugin/scripts/openwiki-finalize.py", self.CURRENT)
-                self._plant("repo/scripts/openwiki-finalize.py", self.CURRENT)
-                self.assertEqual(self._resolve(doc), str(plugin))
-
     def test_repo_source_wins_over_a_global_skill_install(self):
-        """With no plugin root, a checkout beats a hand-installed global copy."""
+        """A checkout beats a hand-installed global copy."""
         for doc in DOC_PAIR:
             with self.subTest(doc=doc):
                 self._plant("home/.agents/skills/openwiki/scripts/openwiki-finalize.py", self.CURRENT)
@@ -1349,7 +1330,8 @@ class TestFinalizerResolution(unittest.TestCase):
 class TestDocClaims(unittest.TestCase):
     def test_allowlist_does_not_grant_ls_for_the_lookup(self):
         """The lookup probes with `python3 --help`; Bash(ls:*) would cover nothing."""
-        text = (pathlib.Path(__file__).parent.parent / "commands/wiki.md").read_text()
+        text = (pathlib.Path(__file__).parent.parent /
+                ".agents/skills/openwiki/SKILL.md").read_text()
         self.assertNotIn('"Bash(ls:*)"', text)
 
     def test_no_claim_that_every_installed_copy_is_identical(self):

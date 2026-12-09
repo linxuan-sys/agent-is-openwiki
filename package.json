@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "openwiki-view": "scripts/bin.cjs"
+    "wiki": "scripts/bin.cjs"
   },
   "files": [
     ".agents/skills/openwiki",

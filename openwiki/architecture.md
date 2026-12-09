@@ -20,14 +20,14 @@ The agent is written twice, not three times. Codex and opencode both discover
 `.agents/skills/<name>/SKILL.md`, so one skill file serves both; Claude Code gets the other
 definition. No agent logic is duplicated beyond those two.
 
-| | Claude Code — [`commands/wiki.md`](../commands/wiki.md) | opencode — [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) | Codex — [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) |
+| | Claude Code — [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) | opencode — [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) | Codex — [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) |
 |---|---|---|---|
-| Trigger | `/openwiki:wiki [init\|update] [instruction]` | natural language ("update the openwiki docs"), via the native `skill` tool | `$openwiki` (or natural-language "update the openwiki docs") |
+| Trigger | `natural language ("update the openwiki docs")` | natural language ("update the openwiki docs"), via the native `skill` tool | `the wiki skill` (or natural-language "update the openwiki docs") |
 | Mode input | explicit token, else auto-route | phrasing, else `openwiki/` auto-detect (no slash args) | phrasing, else `openwiki/` auto-detect (no slash args) |
 | Page writing | one **subagent per planned page** (Task tool), each own context window | same — opencode has a subagent tool | orchestrator writes pages one at a time under the same worker discipline (no subagent tool) |
 | Filesystem | native Read/Write/Edit/Glob/Grep/Bash on real repo paths | host-native shell + edit tools | same, `apply_patch` for writes |
 
-`commands/wiki.md` is authoritative; when it and `SKILL.md` disagree, the command wins. Both
+`SKILL.md` is the single authoritative definition for all hosts. Both
 reproduce OpenWiki `v0.5.0`'s planner + per-page-worker prompts **verbatim from upstream
 source** (not from memory), with harness adaptations marked `[adapted]` inline: (a) DeepAgents'
 virtual filesystem → the host's native file tools on real paths; (b) upstream's durable
@@ -57,7 +57,7 @@ namespaced and can't be a bare conversational `/openwiki`.
 
 ## The run lifecycle (Claude Code, six steps)
 
-`commands/wiki.md` drives the model through a fixed sequence. `SKILL.md` mirrors it for Codex.
+`SKILL.md` drives the model through a fixed sequence on every host.
 
 **Step 0 — pre-run no-op check** *(update mode only, and only when no extra instruction was
 given)*. Mirrors upstream `v0.5.0` `getUpdateNoopStatus` / `shouldCheckUpdateNoop`: skip the
@@ -137,7 +137,7 @@ pinned plugin cache, a hand-copied folder, or a symlink into a checkout — and 
 otherwise indistinguishable from a current one in its output. Three separate incidents have
 been an out-of-date finalizer doing the wrong thing in silence; the worst regenerated an
 authored `openwiki/experience/index.md` and stamped its candidates on a version that predated
-`EXCLUDED_DIRS` entirely. `VERSION` is pinned to `.claude-plugin/plugin.json` by
+`EXCLUDED_DIRS` entirely. `VERSION` is pinned to `package.json` by
 `TestVersionBanner`, so the number it reports is the one users install by. Nothing parses this
 script's stdout, so the banner costs nothing to add.
 
@@ -195,7 +195,7 @@ Upstream v0.5.0 repository prompts carry no security section — upstream enforc
 harness tooling the port does not have — so the port retains its own `[adapted]` line: a run
 does **not** read secrets (`.env`, keys, credentials) and does **not** create or edit agent
 instruction files (`AGENTS.md`, `CLAUDE.md`). The headless-permissions allowlist at the bottom
-of `commands/wiki.md` deliberately omits `Write`/`Edit` grants for either file — enforcement
+of `SKILL.md` deliberately omits `Write`/`Edit` grants for either file — enforcement
 doesn't rest solely on the model obeying its own prompt. If a repository's agent instructions
 already reference OpenWiki, a run keeps those references accurate but does not edit them unless
 explicitly asked. `openwiki/INSTRUCTIONS.md`, when present, is treated the same way: read for
@@ -205,7 +205,7 @@ concept front matter, index entries, and provenance like `index.md` and `log.md`
 ## Auto-run via a session-end hook
 
 To keep the wiki fresh automatically, a host hook can invoke the command headlessly
-(`claude -p '/openwiki:wiki update' --permission-mode acceptEdits`). The naive version spawns a
+(`claude -p 'the wiki skill update' --permission-mode acceptEdits`). The naive version spawns a
 full frontier-model run **every turn** — even when nothing changed, it pays the model cost just to
 let Step 0 discover there's no work.
 
@@ -283,5 +283,5 @@ running it without doing the porting work converts a true alarm into a false all
 For non-interactive runs (`claude -p`) without permission prompts, grant a minimal allowlist in
 `.claude/settings.json`: read-only git + `find`/`rg`/`date`/`ls`/`python3` (for the Step 2/3b
 finalizer lookup and runs), with `Write`/`Edit` scoped to `openwiki/**` only. The exact snippet
-lives at the bottom of [`commands/wiki.md`](../commands/wiki.md) — it is the OpenWiki `ShellAllowList` expressed as
+lives at the bottom of [`SKILL.md`](../.agents/skills/openwiki/SKILL.md) — it is the OpenWiki `ShellAllowList` expressed as
 Claude Code permissions.
