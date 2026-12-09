@@ -73,9 +73,11 @@ def split_frontmatter(text):
     else:
         return None, text
 
-    # Find closing delimiter using the same line ending
+    # Find closing delimiter using the same line ending. Start one newline
+    # before the opening delimiter's end so an empty block (`---\n---\n`)
+    # closes on the opening line's own newline.
     closing_start = newline + "---" + newline
-    end = text.find(closing_start, open_len)
+    end = text.find(closing_start, open_len - len(newline))
     if end == -1:
         return None, text
 
@@ -126,6 +128,8 @@ def derive_description(body):
             continue
         if stripped[0] in "#-*>|":
             continue
+        if re.match(r"(?:\d+\.|\+)", stripped):
+            continue
         return stripped
     return None
 
@@ -150,11 +154,28 @@ def ensure_frontmatter(text, fallback_title):
         if parse_fields(fields_text).get("type"):
             return text
 
-        # Determine line ending from fields_text (which includes trailing newline)
-        if fields_text.endswith("\r\n"):
-            newline = "\r\n"
-        else:
-            newline = "\n"
+        # Determine line ending from the opening delimiter, so an empty block
+        # (whose fields_text carries no newline) keeps the document's style.
+        newline = "\r\n" if text.startswith("---\r\n") else "\n"
+
+        lines = fields_text.split(newline)
+        if lines and lines[-1] == "":
+            lines.pop()
+        type_idx = [i for i, l in enumerate(lines) if re.match(r"type\s*:", l)]
+        empty_idx = [i for i in type_idx if not lines[i].split(":", 1)[1].strip()]
+        if empty_idx:
+            # An empty `type:` line is filled in place (or dropped when a real
+            # type already exists), never duplicated by a second injection.
+            keep = None if any(i not in empty_idx for i in type_idx) else empty_idx[0]
+            for j in reversed(empty_idx):
+                if j == keep:
+                    lines[j] = "type: %s" % FALLBACK_TYPE
+                else:
+                    del lines[j]
+            if not any(_is_key_line(l, GENERATED_FIELD) for l in lines):
+                lines.append("%s: true" % GENERATED_FIELD)
+            return ("---" + newline + newline.join(lines) + newline
+                    + "---" + newline + body)
 
         injected = "type: %s%s%s: true%s" % (FALLBACK_TYPE, newline, GENERATED_FIELD, newline)
         return "---" + newline + injected + fields_text + "---" + newline + body
@@ -603,7 +624,7 @@ def pass_links(wiki):
                         except (OSError, UnicodeDecodeError):
                             problems.append((href, "heading anchor not found"))
                             continue
-                        if slugify(anchor) not in headings(target_text):
+                        if slugify(urllib.parse.unquote(anchor)) not in headings(target_text):
                             problems.append((href, "heading anchor not found"))
 
             indent = line[: len(line) - len(line.lstrip())]
@@ -657,12 +678,15 @@ MERMAID_TYPES = {
 # Families whose braces are not per-line delimiters: classDiagram,
 # stateDiagram, requirementDiagram, C4 and block-beta open a block on one line
 # and close it on another, and erDiagram's cardinality glyphs (||--o{, }o--||)
-# are unbalanced on purpose. A per-line balance rule would degrade correct
-# diagrams, which is the one outcome this pass must never produce.
+# are unbalanced on purpose. sequenceDiagram message text is free prose, so
+# its parentheses are not delimiters either. A per-line balance rule would
+# degrade correct diagrams, which is the one outcome this pass must never
+# produce.
 MERMAID_BLOCK_TYPES = {
     "classDiagram", "stateDiagram", "stateDiagram-v2", "erDiagram",
     "requirementDiagram", "C4Context", "C4Container", "C4Component",
     "C4Dynamic", "C4Deployment", "block-beta", "architecture-beta",
+    "sequenceDiagram",
 }
 
 MERMAID_FLOW_TYPES = {"flowchart", "flowchart-elk", "graph"}
@@ -679,6 +703,19 @@ _FLOW_KEYWORDS = {
 }
 _FLOW_NODE_RE = re.compile(
     r"^[\w-]+(?:\[[^\n]*\]|\([^\n]*\)|\{[^\n]*\}|>[^\n]*\])?(?:::[\w-]+)?$")
+# Sequence arrows: solid/dashed, open or closed head, cross and async ends
+# (-x, --x, -), --)). A plain substring test would miss the last four.
+_SEQ_ARROW_RE = re.compile(r"-{1,2}(?:>>?|[x)])")
+# Edge labels are free text: `A -->|yes (ok)| B` and `A -. retry (1) .-> B`
+# carry parentheses that belong to the label, not to the diagram syntax, so
+# they are stripped before the per-line bracket balance runs.
+_FLOW_EDGE_LABEL_RE = re.compile(r"\|[^|\n]*\|")
+_FLOW_DOT_LABEL_RE = re.compile(r"-\.[^\n]*?\.->")
+
+
+def _flow_core(line):
+    """The line with edge-label spans removed, for bracket balancing only."""
+    return _FLOW_EDGE_LABEL_RE.sub("|", _FLOW_DOT_LABEL_RE.sub("-.->", line))
 _SEQ_KEYWORDS = {
     "participant", "actor", "note", "loop", "alt", "else", "opt", "par", "and",
     "rect", "end", "activate", "deactivate", "autonumber", "title", "box",
@@ -763,11 +800,13 @@ def lint_mermaid(lines):
     if keyword not in MERMAID_TYPES:
         return "unknown diagram type: %s" % _comment_safe(keyword[:40])
     for i, line in stmts[1:]:
-        if keyword not in MERMAID_BLOCK_TYPES and not _brackets_balanced(line):
-            return "unbalanced brackets at diagram line %d" % (i + 1)
+        if keyword not in MERMAID_BLOCK_TYPES:
+            core = _flow_core(line) if keyword in MERMAID_FLOW_TYPES else line
+            if not _brackets_balanced(core):
+                return "unbalanced brackets at diagram line %d" % (i + 1)
         first = re.split(r"\s", line, maxsplit=1)[0].lower()
         if keyword == "sequenceDiagram":
-            if first not in _SEQ_KEYWORDS and "->" not in line and "-->" not in line:
+            if first not in _SEQ_KEYWORDS and not _SEQ_ARROW_RE.search(line):
                 return "sequence message without an arrow at diagram line %d" % (i + 1)
         elif keyword in MERMAID_FLOW_TYPES:
             if (first not in _FLOW_KEYWORDS and not _FLOW_NODE_RE.match(line)
@@ -825,9 +864,26 @@ def state_path_for(wiki):
 
 
 _GENERATED_RE = re.compile(
-    r"^\s*generated:\s*\{\s*by:\s*(?P<by>[^,}]+?)\s*"
+    r"^\s*generated:\s*\{\s*by:\s*(?P<by>\"[^\"]*\"|[^,}]+?)\s*"
     r"(?:,\s*at:\s*(?P<at>[^}]+?)\s*)?\}\s*$"
 )
+
+
+def _by_scalar(by):
+    """Quote a producer id YAML would otherwise misread (flow glyphs or ': ').
+
+    Plain model ids stay bare, matching upstream's rendering byte for byte.
+    """
+    if any(c in by for c in "{}[]") or ": " in by:
+        return '"%s"' % by.replace('"', '\\"')
+    return by
+
+
+def _unquote_scalar(value):
+    value = value.strip()
+    if value.startswith('"') and value.endswith('"') and len(value) >= 2:
+        return value[1:-1].replace('\\"', '"')
+    return value.strip("'\"")
 
 
 def read_generated_event(text):
@@ -841,8 +897,8 @@ def read_generated_event(text):
     for line in fields_text.splitlines():
         m = _GENERATED_RE.match(line)
         if m:
-            by = m.group("by").strip().strip("'\"")
-            at = (m.group("at") or "").strip().strip("'\"") or None
+            by = _unquote_scalar(m.group("by"))
+            at = _unquote_scalar(m.group("at") or "") or None
             if by:
                 return {"by": by, "at": at} if at else {"by": by}
     return None
@@ -872,8 +928,8 @@ def set_generated_event(text, by, at):
     Upstream's exact rendering: a single-line flow mapping. Replaced in place,
     appended at the end of the block when absent, so positions are stable.
     """
-    line = ("generated: { by: %s }" % by if at is None
-            else "generated: { by: %s, at: %s }" % (by, at))
+    line = ("generated: { by: %s }" % _by_scalar(by) if at is None
+            else "generated: { by: %s, at: %s }" % (_by_scalar(by), at))
     fields_text, body = split_frontmatter(text)
     if fields_text is None:
         # No block at all (migrate normally guarantees one); create minimal.
@@ -983,7 +1039,8 @@ def read_state(state_path):
             data = json.load(f)
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, list) else None
+    return data if isinstance(data, list) and all(
+        isinstance(e, dict) and isinstance(e.get("page"), str) for e in data) else None
 
 
 def delete_state(state_path):
@@ -1016,7 +1073,8 @@ def claims_db_path(wiki):
 
 def page_id_for(path, wiki):
     """Ledger key for a page: relative path without .md, '/' turned into '__'."""
-    return path.relative_to(wiki).with_suffix("").as_posix().replace("/", "__")
+    return path.relative_to(wiki).with_suffix("").as_posix().replace(
+        "_", "_u").replace("/", "__")
 
 
 def _connect_claims(wiki, create=False):
@@ -1210,7 +1268,7 @@ def _sync_stale_markers(body, stale, restore, newline):
     if not add:
         return joined
     core = joined.rstrip("\r\n")
-    trailing = joined[len(core):] or newline
+    trailing = joined[len(core):]
     return core + newline + newline.join(add) + trailing
 
 
@@ -1243,16 +1301,19 @@ def pass_claims(wiki):
             restore = []
             updates = []
             for cid, raw, status in rows:
-                cid = _comment_safe(cid)
+                # The ledger key stays the raw id; only marker text and its
+                # regex use the comment-safe spelling, so an id containing
+                # whitespace or '-->' still updates its own row.
+                safe = _comment_safe(cid)
                 reasons, unverifiable = _claim_problems(
                     _evidence_list(raw), root, source_hashes, line_counts)
                 if reasons:
                     if status != "stale":
                         updates.append(("stale", page_id, cid))
-                    stale.append((cid, "; ".join(reasons)))
+                    stale.append((safe, "; ".join(reasons)))
                 elif status == "stale" and not unverifiable:
                     updates.append(("current", page_id, cid))
-                    restore.append(cid)
+                    restore.append(safe)
             new_body = _sync_stale_markers(
                 body, stale, restore, "\r\n" if "\r\n" in body else "\n")
             if new_body != body:
@@ -1297,6 +1358,9 @@ def claims_submit(wiki, page_id, payload):
     summary = {"added": 0, "revised": 0, "confirmed": 0, "retracted": 0,
                "created": []}
     try:
+        # One write transaction: two concurrent submits must not interleave
+        # read-then-write and hand the same generated id to both.
+        db.execute("BEGIN IMMEDIATE")
         for cid in _id_list(payload.get("retractedClaimIds")):
             summary["retracted"] += db.execute(
                 "DELETE FROM claims WHERE page_id = ? AND id = ?",
@@ -1306,9 +1370,14 @@ def claims_submit(wiki, page_id, payload):
                 "UPDATE claims SET status = 'current' WHERE page_id = ? "
                 "AND id = ? AND status IS NOT 'current'", (page_id, cid)).rowcount
         submitted = payload.get("claims")
-        for claim in submitted if isinstance(submitted, list) else []:
-            if not isinstance(claim, dict):
-                continue
+        submitted = submitted if isinstance(submitted, list) else []
+        named = [c for c in submitted
+                 if isinstance(c, dict) and isinstance(c.get("id"), str) and c.get("id")]
+        unnamed = [c for c in submitted
+                   if isinstance(c, dict)
+                   and not (isinstance(c.get("id"), str) and c.get("id"))]
+        # Explicit ids are written first so id-less claims number past them.
+        for claim in named + unnamed:
             cid = claim.get("id")
             if isinstance(cid, str) and cid:
                 known = db.execute(
@@ -1326,6 +1395,10 @@ def claims_submit(wiki, page_id, payload):
                  json.dumps(_evidence_list(claim.get("evidence")), ensure_ascii=False)))
         db.commit()
     except sqlite3.Error:
+        try:
+            db.rollback()
+        except sqlite3.Error:
+            pass
         db.close()
         return None
     db.close()

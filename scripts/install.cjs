@@ -46,23 +46,46 @@ function targets(opts) {
 }
 
 function ours(link) {
+  let st;
   try {
-    return fs.lstatSync(link).isSymbolicLink() && fs.realpathSync(link) === fs.realpathSync(SKILL_SRC);
+    st = fs.lstatSync(link);
   } catch {
     return false;
+  }
+  if (!st.isSymbolicLink()) return false;
+  try {
+    return fs.realpathSync(link) === fs.realpathSync(SKILL_SRC);
+  } catch {
+    // Dangling or unreadable target: realpath throws, but the raw link text
+    // still tells us whether this package created it.
+    try {
+      return path.resolve(path.dirname(link), fs.readlinkSync(link)) === SKILL_SRC;
+    } catch {
+      return false;
+    }
   }
 }
 
 function install(opts) {
   for (const link of targets(opts)) {
-    if (fs.existsSync(link) || fs.lstatSync(link, { throwIfNoEntry: false })) {
-      if (!ours(link)) {
-        throw new Error(`${link} already exists and is not this package's symlink; remove it first`);
-      }
-      fs.rmSync(link);
+    if (fs.lstatSync(link, { throwIfNoEntry: false }) && !ours(link)) {
+      throw new Error(`${link} already exists and is not this package's symlink; remove it first`);
     }
     fs.mkdirSync(path.dirname(link), { recursive: true });
-    fs.symlinkSync(SKILL_SRC, link, "dir");
+    const type = process.platform === "win32" ? "junction" : "dir";
+    // Link a temp name first, then rename over the destination: the host never
+    // observes a window where the skill dir is missing.
+    const tmp = `${link}.tmp-${process.pid}`;
+    try {
+      fs.symlinkSync(SKILL_SRC, tmp, type);
+      fs.renameSync(tmp, link);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true });
+      if (process.platform !== "win32") throw err;
+      // Windows cannot rename over an existing junction; replace explicitly.
+      fs.rmSync(link, { force: true });
+      fs.symlinkSync(SKILL_SRC, link, type);
+    }
     console.log(`linked: ${link} -> ${SKILL_SRC}`);
   }
   console.log("Done. Reload your host so it discovers the skill.");

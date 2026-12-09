@@ -1907,5 +1907,135 @@ class TestGatesEndToEnd(TempWiki):
         self.assertEqual(self.snapshot_bytes(), after_one)
 
 
+class TestReviewFixes(TempWiki):
+    """Regression tests for the reproduced review findings."""
+
+    def test_sequence_message_free_text_is_not_bracket_balanced(self):
+        p = self.write("a.md", "---\ntype: Reference\n---\n\n```mermaid\n"
+                       "sequenceDiagram\n  A->>B: call (with parens [and brackets]\n```")
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+        self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_sequence_cross_and_async_arrows_pass(self):
+        for arrow in ("-x", "--x", "-)", "--)", "->", "-->", "->>", "-->>"):
+            p = self.write("a.md", "---\ntype: Reference\n---\n\n```mermaid\n"
+                           "sequenceDiagram\n  A%sB: msg\n```" % arrow)
+            self.assertEqual(finalize.pass_mermaid(self.wiki), [],
+                             "arrow %r degraded" % arrow)
+
+    def test_flowchart_edge_labels_are_exempt_from_balance(self):
+        for diagram in ("flowchart TD\n  A -->|yes (ok)| B",
+                        "flowchart TD\n  A -. retry (1) .-> B"):
+            p = self.write("a.md", "---\ntype: Reference\n---\n\n```mermaid\n%s\n```" % diagram)
+            self.assertEqual(finalize.pass_mermaid(self.wiki), [])
+            self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_unbalanced_node_bracket_still_degrades(self):
+        p = self.write("a.md", "---\ntype: Reference\n---\n\n```mermaid\n"
+                       "flowchart TD\n  A[unclosed --> B\n```")
+        finalize.pass_mermaid(self.wiki)
+        self.assertIn("```text", p.read_text(encoding="utf-8"))
+
+    def test_empty_type_line_is_filled_in_place_once(self):
+        original = "---\ntype:\ntitle: T\n---\n\n# A\n"
+        p = self.write("a.md", original)
+        finalize.pass_frontmatter(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertEqual(out.count("type:"), 1)
+        self.assertIn("type: %s" % finalize.FALLBACK_TYPE, out)
+        self.assertIn("title: T", out)
+        before = p.read_bytes()
+        finalize.pass_frontmatter(self.wiki)
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_empty_type_line_dropped_when_a_real_type_exists(self):
+        p = self.write("a.md", "---\ntype: Reference\ntype:\n---\n\n# A\n")
+        finalize.pass_frontmatter(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertEqual(out.count("type:"), 1)
+        self.assertIn("type: Reference", out)
+
+    def test_empty_frontmatter_block_is_recognized(self):
+        for newline in ("\n", "\r\n"):
+            text = "---%s---%sbody" % (newline, newline)
+            fields, body = finalize.split_frontmatter(text)
+            self.assertEqual(fields, "")
+            self.assertEqual(body, "body")
+            p = self.write("a.md", text)
+            finalize.pass_frontmatter(self.wiki)
+            out = p.read_bytes().decode("utf-8")
+            self.assertEqual(out.count("type:"), 1)
+            self.assertTrue(out.startswith("---" + newline))
+
+    def test_page_id_is_injective_for_underscores_and_slashes(self):
+        a = self.write("a_b.md", "# A\n")
+        b = self.write("a/b.md", "# B\n")
+        self.assertNotEqual(finalize.page_id_for(a, self.wiki),
+                            finalize.page_id_for(b, self.wiki))
+
+    def test_generated_by_with_flow_glyphs_is_quoted_and_round_trips(self):
+        for actor in ("model{v2}", "team[a]", "ns: model"):
+            text = "---\ntype: Reference\n---\n\n# A\n"
+            stamped = finalize.set_generated_event(text, actor, "2026-09-07T12:00:00Z")
+            self.assertIn('by: "%s"' % actor, stamped)
+            self.assertEqual(finalize.read_generated_event(stamped),
+                             {"by": actor, "at": "2026-09-07T12:00:00Z"})
+            self.assertEqual(finalize.repair_frontmatter(stamped), stamped)
+        plain = finalize.set_generated_event(text, "claude-x", None)
+        self.assertIn("by: claude-x }", plain)
+
+    def test_percent_encoded_anchor_resolves(self):
+        self.write("target.md", "# Install (a b)\n")
+        p = self.write("a.md", "# A\n\n[link](target.md#install%20(a%20b))\n")
+        finalize.pass_links(self.wiki)
+        self.assertNotIn("heading anchor not found", p.read_text(encoding="utf-8"))
+
+    def test_read_state_rejects_non_page_entries(self):
+        state = finalize.state_path_for(self.wiki)
+        for bad in ([1], [{"bodyHash": "x"}], [{"page": 3}], "nope"):
+            state.write_text(json.dumps(bad), encoding="utf-8")
+            self.assertIsNone(finalize.read_state(state))
+        state.write_text(json.dumps([{"page": "a.md", "bodyHash": "x"}]),
+                         encoding="utf-8")
+        self.assertIsNotNone(finalize.read_state(state))
+
+    def test_derive_description_skips_ordered_and_plus_lists(self):
+        self.assertEqual(finalize.derive_description("1. first\n+ second\nProse.\n"),
+                         "Prose.")
+
+
+class TestReviewClaims(ClaimsWiki):
+    def test_raw_claim_id_with_comment_hostile_chars_updates_its_row(self):
+        p = self.write("a.md", self.PAGE)
+        self.ledger("a", [self.claim("c 1-->x", evidence=["repo://src/gone.py"])])
+        self.snapshot()
+        self.run_pass()
+        self.assertEqual(self.statuses(), ["stale"])
+        self.assertIn("openwiki: stale claim c 1->x:", p.read_text(encoding="utf-8"))
+
+    def test_restore_and_add_without_trailing_newline_is_exact(self):
+        self.source("src/a.py", "one\ntwo\n")
+        marker = "<!-- openwiki: stale claim c1: evidence source changed: src/a.py -->"
+        p = self.write("a.md", self.PAGE.rstrip("\n") + "\n" + marker)
+        self.ledger("a", [
+            self.claim("c1", status="stale"),
+            self.claim("c2", evidence=["repo://src/gone.py"]),
+        ])
+        self.snapshot()
+        self.run_pass()
+        out = p.read_text(encoding="utf-8")
+        self.assertNotIn("stale claim c1", out)
+        self.assertIn("stale claim c2", out)
+        self.assertFalse(out.endswith("\n"))
+
+    def test_explicit_ids_land_before_generated_numbering(self):
+        summary = finalize.claims_submit(self.wiki, "a", {"claims": [
+            {"statement": "no id", "evidence": []},
+            {"id": "c5", "statement": "named", "evidence": []},
+        ]})
+        self.assertEqual(summary["created"], ["c6"])
+        self.assertEqual([r[0] for r in self.rows()], ["c5", "c6"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
