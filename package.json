@@ -1,6 +1,6 @@
 {
   "name": "agent-is-openwiki",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "description": "OpenWiki v0.9.1 as a zero-dependency skill for coding agents (Claude Code, Codex, opencode): prompts + one python3 script, plus a built-in browser wiki preview command.",
   "license": "MIT",
   "type": "module",
@@ -36,7 +36,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/icampana/openwiki-cc.git"
+    "url": "git+https://github.com/linxuan-sys/agent-is-openwiki.git"
   },
   "engines": {
     "node": ">=18"

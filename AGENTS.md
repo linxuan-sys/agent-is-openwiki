@@ -11,8 +11,8 @@ When working in this repository, read the OpenWiki quickstart first, then follow
 
 ## Git house rules
 
-- `origin` is `icampana/openwiki-cc`, a fork of `SoulKyu/openwiki-cc`. All PRs and issues belong on `icampana/openwiki-cc` — never the upstream parent.
-- Pass `--repo icampana/openwiki-cc` explicitly to every `gh` command. In non-interactive runs (agent shells), `gh` skips its "which repo?" prompt and silently targets the fork's parent otherwise.
+- `origin` is `linxuan-sys/agent-is-openwiki`. All PRs and issues belong there.
+- Pass `--repo linxuan-sys/agent-is-openwiki` explicitly to every `gh` command. In non-interactive runs (agent shells), `gh` skips its "which repo?" prompt and may otherwise target a wrong default.
 
 ## Releasing
 
