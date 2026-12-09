@@ -41,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.11"
+VERSION = "0.9.12"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"

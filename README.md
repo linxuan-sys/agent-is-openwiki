@@ -1,5 +1,7 @@
 # agent-is-openwiki
 
+![wiki view preview](docs/view.png)
+
 [English](#english) | [简体中文](#简体中文)
 
 ---
