@@ -4,6 +4,11 @@ description: Generate or maintain an openwiki/ documentation wiki for this repos
 license: MIT
 ---
 
+**Language first: write every page, summary, and message in the user's everyday
+language — the language they converse with you in. That is the default; never fall
+back to English just because the code is English. Only an explicit language request
+from the user overrides it.**
+
 # openwiki — documentation wiki agent
 
 Port of OpenWiki (`langchain-ai/openwiki`) **v0.9.1** for shell-based agent hosts —
@@ -139,6 +144,7 @@ Step 3.
 
 **[adapted] Output language resolution** (upstream `--language` / `OPENWIKI_LANGUAGE`):
 `{LANGUAGE}` = the language the user explicitly requests for this run, else the
+language the user converses in (their everyday language — the default), else the
 `language` field of `openwiki/.last-update.json`, else `en`. Any valid BCP-47 tag works
 (`zh`, `ja`, `pt-BR`, …). The resolved value is written back to `.last-update.json` in
 Step 4 so later runs inherit it.

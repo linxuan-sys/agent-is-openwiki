@@ -1,9 +1,9 @@
 ---
 type: Subsystem Concept
 title: The experience layer
-description: openwiki/experience/ is an accumulating record of patterns worth turning into skills — why it is structurally exempt from every generation pass, how the three guards enforce that, and the two commands (/openwiki:observe, /openwiki:distill) that write and promote it.
+description: openwiki/experience/ is an accumulating record of patterns worth turning into skills — why it is structurally exempt from every generation pass, how the three guards enforce that, and how the two skill modes (observe and distill) write and promote it.
 tags: [openwiki-cc, experience-layer, finalizer, skills, wikiskill]
-generated: { by: claude-opus-5, at: 2026-09-17T17:08:15Z }
+generated: { by: claude-opus-5, at: 2026-12-09T09:47:47Z }
 ---
 
 # The experience layer
@@ -44,13 +44,13 @@ per pass that could reach it.
 EXCLUDED_DIRS = {"experience"}
 ```
 
-(`scripts/openwiki-finalize.py:53`). It is matched **by directory name at any depth**, which is
+(`scripts/openwiki-finalize.py:57`). It is matched **by directory name at any depth**, which is
 the cheap version: a repository that genuinely wants a documented concept directory called
 `experience` has to pick another name.
 
 It is applied in two places, and the second is not redundant.
 
-**In `_iter_dirs` (`scripts/openwiki-finalize.py:205`).** This generator is the filesystem seam
+**In `_iter_dirs` (`scripts/openwiki-finalize.py:230`).** This generator is the filesystem seam
 for the whole script. `markdown_files` walks it, and `markdown_files` feeds `pass_frontmatter`,
 `pass_links`, `write_state`, and `pass_provenance`. Its child filter is:
 
@@ -63,7 +63,7 @@ Because the filter gates *recursion*, excluding `experience` removes the subtree
 passes at once. No front matter is backfilled, no broken link is annotated, no body hash is
 snapshotted, no `generated:` stamp lands.
 
-**In `render_index` (`scripts/openwiki-finalize.py:310`).** The child-directory loop skips
+**In `render_index` (`scripts/openwiki-finalize.py:335`).** The child-directory loop skips
 `EXCLUDED_DIRS` explicitly before deciding whether to link a subdirectory:
 
 ```python
@@ -112,7 +112,7 @@ points at is never touched.
 ### Why `RESERVED` is not the seam
 
 This is the distinction most likely to be got wrong. `RESERVED`
-(`scripts/openwiki-finalize.py:29`) — `{index.md, log.md, _plan.md, _sidebar.md,
+(`scripts/openwiki-finalize.py:33`) — `{index.md, log.md, _plan.md, _sidebar.md,
 INSTRUCTIONS.md}` — looks like the exclusion mechanism, and it is not. It is matched as
 `path.name in RESERVED`: a **filename** filter, checked inside `pass_frontmatter`,
 `write_state`, `pass_provenance`, `_has_real_markdown` and `render_index` on individual files.
@@ -130,12 +130,13 @@ The finalizer exclusion stops the deterministic passes. It does not stop the mod
 planner prompt carries one sentence, alongside the existing exclusion for generated index pages:
 
 > The /openwiki/experience/ subtree is an accumulated experience layer written by
-> /openwiki:observe, not documentation derived from repository evidence, so never include a
+> observe mode, not documentation derived from repository evidence, so never include a
 > page under it in the plan.
 
-It lives in both ports, which carry the same planner text: `SKILL.md` (planner block,
-authoritative) and `.agents/skills/openwiki/SKILL.md:223` (Codex, opencode). Editing one without
-the other is the standard drift hazard in this repository, and the test below catches it.
+It lives in the single agent definition,
+[`.agents/skills/openwiki/SKILL.md`](../.agents/skills/openwiki/SKILL.md) — the same file every
+host loads — and `scripts/test_finalize.py`'s `DOC_PAIR` points at that one path, so the
+test below fails if the sentence ever leaves it.
 
 ## Guard 3 — the gate hook ignores observations
 
@@ -151,8 +152,8 @@ dirty=$(git status --short --untracked-files=all \
   | grep -v 'openwiki/experience/' || true)
 ```
 
-`.last-update.json` is rewritten by every run; `experience/` is written by `/openwiki:observe`.
-Neither is a reason to regenerate documentation. `hooks/test_gate.sh:53-59` asserts both an
+`.last-update.json` is rewritten by every run; `experience/` is written by observe mode.
+Neither is a reason to regenerate documentation. `hooks/test_gate.sh:53-58` asserts both an
 untracked candidate and an untracked `decisions.md` produce `skip`.
 
 ## The on-disk contract
@@ -180,7 +181,7 @@ sitting and would defeat the two-session recurrence gate below), then three
 headings: `## Evidence`, `## Friction`, `## Would have changed`. The slug is kebab-case and
 names **the problem, not the fix**.
 
-A candidate starts with none of `decided` or `decision_date`. `/openwiki:distill` is the only
+A candidate starts with none of `decided` or `decision_date`. Distill mode is the only
 writer of those two keys: once it rules on a candidate, it stamps `decided: accepted|rejected`
 and `decision_date: <ISO date>` onto that candidate's front matter, so the file carries its own
 verdict rather than relying only on `decisions.md` staying in sync. A candidate already carrying
@@ -196,10 +197,11 @@ again next month.
 Note that the front matter here has no `generated:` or `openwiki_generated` field, and never
 acquires one — that is Guard 1 working. These pages are authored, not generated.
 
-## The two commands
+## The two modes
 
-**`/openwiki:observe`** (`commands/observe.md`) appends exactly one candidate, in-session, when
-someone hits friction worth keeping. Feeding it from the friction a `the wiki skill` run's Phase 2
+**observe mode** ([`.agents/skills/openwiki/commands/observe.md`](../.agents/skills/openwiki/commands/observe.md),
+invoked by asking to record or capture a pattern) appends exactly one candidate, in-session, when
+someone hits friction worth keeping. Feeding it from the friction a wiki run's Phase 2
 workers hit — the evidence a worker needed that its `seedPaths` did not provide — is not wired in
 this release: the worker prompt has no friction-reporting step, so nothing captures it. Wiring
 that in would mean changing the Phase 2 worker prompt, whose contract intentionally ends "Write
@@ -223,7 +225,8 @@ Its rules, in order of how often they matter:
 - **Write nowhere else**, propose no skill, and file no working-style observation that would hold
   in any repository — those belong in engram's personal scope, not in this repository's wiki.
 
-**`/openwiki:distill`** (`commands/distill.md`) reads `openwiki/experience/decisions.md` first and
+**distill mode** ([`.agents/skills/openwiki/commands/distill.md`](../.agents/skills/openwiki/commands/distill.md),
+invoked by asking to distill or promote patterns) reads `openwiki/experience/decisions.md` first and
 skips any pattern already decided there **either way** — a rejected pattern to avoid remaking the
 same proposal, an accepted one because the skill it produced already exists and re-proposing it
 only wastes a review and risks a duplicate skill. It reads `candidates/`, drops any candidate
@@ -254,14 +257,14 @@ real, not that acting on it improves anything; recurrence proves a pattern repea
 skill would have helped. They were chosen for the one property a benchmark would also have and
 that a reward signal is not required for: **a later run can check them.** A missing evidence field
 is mechanically detectable, and a `sessions` list of length one is mechanically countable. Because
-neither constraint measures outcome, the human approval step in `/openwiki:distill` is not a
+neither constraint measures outcome, the human approval step in distill mode is not a
 temporary caution — it is where the missing signal comes from.
 
 ## The tests that hold each invariant
 
 All in `scripts/test_finalize.py`:
 
-- **`TestExcludedDirs`** (line 245) seeds a populated `experience/` tree and asserts, pass by
+- **`TestExcludedDirs`** (line 247) seeds a populated `experience/` tree and asserts, pass by
   pass, that it is invisible to writes: no front matter backfilled, no `index.md` written inside
   it, the authored `experience/index.md` left byte-identical, broken links under it not
   annotated, and no provenance stamp landing on it. It also pins the navigation exception from
@@ -269,18 +272,18 @@ All in `scripts/test_finalize.py`:
   survives `pass_links` unannotated, while a nested `experience/`, an index-less one, and an
   index-only stub each stay unlinked. Each case calls the pass directly, so a regression names
   the pass that broke.
-- **`TestVersionBanner`** (line 400) runs the CLI as a subprocess and asserts the version line
+- **`TestVersionBanner`** (line 402) runs the CLI as a subprocess and asserts the version line
   reaches stdout on a normal run, in `--snapshot` mode, and on the no-such-directory early
   return. A fourth case pins `VERSION` to `package.json`, so the number the script
   reports is always the one users install by.
-- **`TestIdempotence.test_a_populated_experience_layer_stays_byte_identical`** (line 818) runs the
+- **`TestIdempotence.test_a_populated_experience_layer_stays_byte_identical`** (line 820) runs the
   full CLI twice — snapshot then finalize, twice over — and compares every `.md` byte for byte.
   This is the end-to-end version: it would catch an exclusion that holds for one pass but leaks
   through the interaction of several.
-- **`TestDocClaims.test_planner_is_told_never_to_plan_the_experience_subtree`** (line 1360)
-  asserts the planner sentence is present in **both** `SKILL.md` and
-  `.agents/skills/openwiki/SKILL.md`, which is the guard against the two ports drifting apart.
-- **`TestShippedCopy`** (line 1189) asserts the finalizer shipped under
+- **`TestDocClaims.test_planner_is_told_never_to_plan_the_experience_subtree`** (line 1329)
+  asserts the planner sentence is present in `.agents/skills/openwiki/SKILL.md` — the single
+  definition every host loads — so the guard cannot silently leave the planner prompt.
+- **`TestShippedCopy`** (line 1191) asserts the finalizer shipped under
   `.agents/skills/openwiki/scripts/` matches `scripts/` — so a change to `EXCLUDED_DIRS` that is
   made in only one copy fails the suite.
 - **`hooks/test_gate.sh`** (lines 53-59) covers Guard 3 from outside Python.
@@ -288,7 +291,7 @@ All in `scripts/test_finalize.py`:
 ## Where to extend it
 
 - **Protecting another accumulating directory**: add its name to `EXCLUDED_DIRS`, extend the
-  planner sentence in both ports, extend the gate filter, and add a `TestExcludedDirs`-shaped
+  planner sentence in `SKILL.md`, extend the gate filter, and add a `TestExcludedDirs`-shaped
   case. Do not reach for `RESERVED`.
 - **Deliberately out of scope** (and reconsidering any of these is a design change, not a tweak):
   automatic capture via hooks, which produces volume rather than evidence with no signal to prune
