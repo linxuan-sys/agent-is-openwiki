@@ -11,6 +11,7 @@
     ".agents/skills/openwiki",
     "scripts/bin.cjs",
     "scripts/install.cjs",
+    "scripts/hooks",
     "scripts/openwiki-finalize.py",
     "view/dist",
     "README.md",
