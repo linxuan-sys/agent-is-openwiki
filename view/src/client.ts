@@ -320,15 +320,11 @@ let anchorId: string | null = null;
  */
 let lastSig = "";
 
-/**
- * Active search text. Reserved for a future search box; "" means "match all".
- */
-const filterQ = "";
+/** Active search text (lowercased); "" means "match all". */
+let filterQ = "";
 
-/**
- * Active type filter. Reserved for a future filter UI; "" means "match all".
- */
-const filterType = "";
+/** Active type filter; "" means "match all". */
+let filterType = "";
 
 /** The live server route supplying the wiki graph. */
 const graphUrl = "/api/graph";
@@ -430,7 +426,15 @@ function buildSidebar(): void {
     .filter((g) => g.items.length);
   const head =
     `<div class="sb-head"><span class="sb-title">Pages</span>` +
-    `<span class="sb-count">${graph.nodes.length}</span></div>`;
+    `<span class="sb-count">${graph.nodes.length}</span></div>` +
+    `<div class="sb-controls">` +
+    `<input id="sb-search" class="sb-search" type="search" placeholder="Search pages…" aria-label="Search pages">` +
+    `<select id="sb-type" class="sb-type" aria-label="Filter by type">` +
+    `<option value="">All types</option>` +
+    graph.types
+      .map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
+      .join("") +
+    `</select></div>`;
   const body = groups
     .map((g) => {
       const items = g.items
@@ -450,6 +454,18 @@ function buildSidebar(): void {
     })
     .join("");
   $("#sidebar").innerHTML = head + body;
+  const searchBox = $("#sb-search") as HTMLInputElement;
+  const typeBox = $("#sb-type") as HTMLSelectElement;
+  searchBox.value = filterQ;
+  typeBox.value = filterType;
+  const applyFilter = (): void => {
+    filterQ = searchBox.value.trim().toLowerCase();
+    filterType = typeBox.value;
+    refreshSidebarFilter();
+    if (G) G.graphData(G.graphData());
+  };
+  searchBox.addEventListener("input", applyFilter);
+  typeBox.addEventListener("change", applyFilter);
   $("#sidebar")
     .querySelectorAll<HTMLElement>(".nav-item")
     .forEach((b) =>
