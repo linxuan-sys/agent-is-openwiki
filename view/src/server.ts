@@ -6,6 +6,7 @@ import {
 } from "node:http";
 import { watch } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { execFile } from "node:child_process";
 import { buildGraph, type WikiGraph } from "./graph.js";
 import { CSP, PAGE } from "./page.js";
@@ -99,6 +100,7 @@ export async function runVisualizeServer(
       // The graph is rebuilt (reassigned) on every file change, so read it live
       // per request rather than capturing a stale snapshot.
       getGraph: () => graph,
+      wikiRoot,
       clientJs,
       clientLibJs,
       stylesCss,
@@ -134,6 +136,9 @@ interface RequestHandlerDeps {
    */
   getGraph: () => WikiGraph;
 
+  /** Absolute vault root; the /vault/ asset route resolves inside it only. */
+  wikiRoot: string;
+
   /**
    * Compiled browser client module, served verbatim at `/client.js`.
    */
@@ -159,15 +164,16 @@ interface RequestHandlerDeps {
 /**
  * Build the visualizer HTTP request handler. Routing is locked to a fixed set of
  * routes (`/`, `/index.html`, `/client.js`, `/client-lib.js`, `/styles.css`,
- * `/api/graph`, `/events`); no filesystem path is ever derived from `req.url`, and
- * `/` carries the strict Content-Security-Policy. Any other path is a 404.
+ * `/api/graph`, `/api/page`, `/vault/*`, `/events`); filesystem paths are derived
+ * only inside wikiRoot with traversal guards, and `/` carries the strict
+ * Content-Security-Policy. Any other path is a 404.
  */
 function createRequestHandler(
   deps: RequestHandlerDeps,
-): (req: IncomingMessage, res: ServerResponse) => void {
-  const { getGraph, clientJs, clientLibJs, stylesCss, sseClients } = deps;
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const { getGraph, wikiRoot, clientJs, clientLibJs, stylesCss, sseClients } = deps;
 
-  return (req: IncomingMessage, res: ServerResponse) => {
+  return async (req: IncomingMessage, res: ServerResponse) => {
     const url = req.url ?? "/";
     if (url === "/" || url === "/index.html") {
       res.writeHead(200, {
@@ -210,7 +216,36 @@ function createRequestHandler(
       req.on("close", () => sseClients.delete(res));
       return;
     }
-    // Only these fixed routes exist; no filesystem path is ever derived from req.url.
+    // Vault assets: images referenced by relative path from markdown pages.
+    // Only image extensions inside wikiRoot are servable; traversal is rejected.
+    if (url.startsWith("/vault/")) {
+      const rel = decodeURIComponent(url.slice("/vault".length));
+      const file = path.resolve(wikiRoot, `.${rel}`);
+      const ext = path.extname(file).toLowerCase();
+      const types: Record<string, string> = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".gif": "image/gif",
+        ".svg": "image/svg+xml",
+        ".webp": "image/webp",
+        ".avif": "image/avif",
+        ".ico": "image/x-icon",
+      };
+      if (
+        !file.startsWith(wikiRoot + path.sep) ||
+        !types[ext] ||
+        !(await stat(file).catch(() => null))?.isFile()
+      ) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": types[ext] });
+      res.end(await readFile(file));
+      return;
+    }
+    // Only these fixed routes exist; no other filesystem path is derived from req.url.
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("Not found");
   };
@@ -234,6 +269,12 @@ async function assertWikiDir(wikiRoot: string): Promise<void> {
 
 /**
  * Try the preferred port, incrementing on EADDRINUSE.
+ *
+ * `onReady` runs exactly once. A failed attempt's `listen` callback stays queued on
+ * the same server object, so a retried port that finally binds replays it too — with
+ * the failed port — which used to print a second banner and open the previous run's
+ * URL (two tabs of the older wiki). `settled` collapses those callbacks into one and
+ * reports the port the socket actually bound.
  */
 function listen(
   server: Server,
@@ -241,19 +282,29 @@ function listen(
   attemptsLeft: number,
   onReady: (port: number) => void,
 ): void {
-  const onError = (err: NodeJS.ErrnoException): void => {
-    if (err.code === "EADDRINUSE" && attemptsLeft > 0) {
-      listen(server, port + 1, attemptsLeft - 1, onReady);
-    } else {
-      process.stderr.write(`Failed to start server: ${err.message}\n`);
-      process.exit(1);
-    }
+  let settled = false;
+  const ready = (boundPort: number): void => {
+    if (settled) return;
+    settled = true;
+    onReady(boundPort);
   };
-  server.once("error", onError);
-  server.listen(port, HOST, () => {
-    server.removeListener("error", onError);
-    onReady(port);
-  });
+  const attempt = (nextPort: number, left: number): void => {
+    const onError = (err: NodeJS.ErrnoException): void => {
+      if (err.code === "EADDRINUSE" && left > 0) {
+        attempt(nextPort + 1, left - 1);
+      } else {
+        process.stderr.write(`Failed to start server: ${err.message}\n`);
+        process.exit(1);
+      }
+    };
+    server.once("error", onError);
+    server.listen(nextPort, HOST, () => {
+      server.removeListener("error", onError);
+      const bound = server.address();
+      ready(typeof bound === "object" && bound !== null ? bound.port : nextPort);
+    });
+  };
+  attempt(port, attemptsLeft);
 }
 
 /**

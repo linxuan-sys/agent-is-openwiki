@@ -1,6 +1,14 @@
 import type { WikiGraph } from "./graph-types.js";
 
 /**
+ * Obsidian-style wikilink (`[[page]]`, `[[page#anchor]]`, `[[page|alias]]`).
+ * Embeds (`![[...]]`) are not page references and are skipped. Shared by the
+ * graph edge extractor and the reader's link translation. Lives here because
+ * this module is one of the two scripts the server actually serves.
+ */
+export const WIKILINK = /(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g;
+
+/**
  * The minimal node shape the search/type filter needs. Both the raw wiki nodes
  * from /api/graph and the force-graph render objects satisfy it structurally.
  */
@@ -176,6 +184,11 @@ export function stripFrontmatter(body: string): string {
  * normalized wiki path, collapsing `.` and `..` segments. Used to turn in-page
  * markdown links into node ids for in-app navigation.
  */
+/** Directory part of a page id ("" at the vault root). */
+export function pageDir(id: string): string {
+  return id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "";
+}
+
 export function normalize(baseDir: string, rel: string): string {
   const parts = (baseDir ? baseDir.split("/") : []).concat(rel.split("/"));
   const out: string[] = [];

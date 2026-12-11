@@ -107,6 +107,7 @@ a:hover {
   display: block;
   font-weight: 500;
   font-size: 11px;
+  opacity: 0.75;
   color: var(--muted);
   letter-spacing: 0.02em;
 }

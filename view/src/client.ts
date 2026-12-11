@@ -6,9 +6,11 @@ import {
   matchesFilter,
   nodeRadius,
   normalize,
+  pageDir,
   shouldShowNodeLabel,
   signature,
   stripFrontmatter,
+  WIKILINK,
 } from "./client-lib.js";
 
 // --- Render model -----------------------------------------------------------
@@ -720,6 +722,7 @@ function renderReader(id: string): void {
     `<div class="md">${html}</div>` +
     back;
   rewriteLinks(n);
+  rewriteImages(n);
   renderMermaid();
   $("#detail").scrollTop = 0;
   $("#detail")
@@ -741,12 +744,10 @@ function renderReader(id: string): void {
  * existing link rewriting makes them clickable. Dangling targets stay as text.
  */
 function wikilinksToMarkdown(node: WikiNode, body: string): string {
-  const dir = node.id.includes("/")
-    ? node.id.slice(0, node.id.lastIndexOf("/"))
-    : "";
+  const dir = pageDir(node.id);
   const up = dir ? dir.split("/").map(() => "..").join("/") + "/" : "";
   return body.replace(
-    /(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g,
+    WIKILINK,
     (_match, target: string, alias?: string) => {
       const name = target.trim().replace(/\.md$/i, "").toLowerCase();
       const hit = graph.nodes.find(
@@ -760,10 +761,24 @@ function wikilinksToMarkdown(node: WikiNode, body: string): string {
   );
 }
 
+/**
+ * Point relative image sources at the server's /vault/ asset route, resolved
+ * against the page's directory. Remote and data: sources are left untouched.
+ */
+function rewriteImages(node: WikiNode): void {
+  const dir = pageDir(node.id);
+  $("#detail")
+    .querySelectorAll<HTMLImageElement>(".md img")
+    .forEach((img) => {
+      const src = img.getAttribute("src") ?? "";
+      if (!src || /^(https?:|data:|\/\/)/i.test(src)) return;
+      const rel = normalize(dir, src.startsWith("/") ? src.slice(1) : src);
+      img.src = "/vault/" + rel.split("/").map(encodeURIComponent).join("/");
+    });
+}
+
 function rewriteLinks(node: WikiNode): void {
-  const dir = node.id.includes("/")
-    ? node.id.slice(0, node.id.lastIndexOf("/"))
-    : "";
+  const dir = pageDir(node.id);
   $("#detail")
     .querySelectorAll<HTMLAnchorElement>(".md a")
     .forEach((a) => {

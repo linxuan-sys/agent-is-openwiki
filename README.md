@@ -25,7 +25,7 @@ Two commands, no slash commands, no plugin manifest:
 
 ```bash
 wiki install <host>     # symlink the skill into the host's skills dir (+ a session-start notice hook)
-wiki view [wiki-dir]    # serve any openwiki/ directory in the browser with live reload
+wiki view [wiki-dir]    # preview a wiki in the browser, live reload (dir defaults to `.`)
 ```
 
 ## Background & design
@@ -111,11 +111,14 @@ exits 0.
 ### The preview
 
 `wiki view [wiki-dir] [--port n] [--no-open]` — a static server over any OpenWiki-style markdown tree
-(default port 4321, increments when busy). Force-directed graph of pages and links, markdown reader
+(the directory defaults to the current one; default port 4321, increments when busy). Force-directed graph of pages and links, markdown reader
 with mermaid rendering, search + type filter, light/dark theme, draggable split, and **live reload**:
 `fs.watch` → SSE → the browser refetches the graph. Four browser libraries are loaded from CDN at
 pinned versions with SRI hashes (`force-graph`, `marked`, `dompurify`, `mermaid`); the server itself has
-zero npm dependencies.
+zero npm dependencies. Relative images inside a page (`![](shots/a.png)`) are served from the vault
+itself under `/vault/` — image extensions only, paths resolved inside the wiki dir with traversal
+rejected — so screenshots render inline; frontmatter `key: >-` / `|` block scalars are folded into a
+single line before parsing.
 
 ## Install
 
@@ -225,7 +228,7 @@ modifications are MIT as well.
 
 ```bash
 wiki install <host>     # 把技能符号链接进宿主技能目录（+ 会话开始提醒钩子）
-wiki view [wiki-dir]    # 浏览器实时预览任意 openwiki/ 目录
+wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用当前目录）
 ```
 
 ## 背景与设计
@@ -297,10 +300,13 @@ wiki view [wiki-dir]    # 浏览器实时预览任意 openwiki/ 目录
 
 ### 预览
 
-`wiki view [wiki-dir] [--port n] [--no-open]`——对任意 OpenWiki 风格 markdown 树起静态服务器（默认
-4321，占用则递增）。力导向页面/链接图谱、带 mermaid 渲染的 markdown 阅读、搜索 + 类型过滤、明暗主题、
+`wiki view [wiki-dir] [--port n] [--no-open]`——对任意 OpenWiki 风格 markdown 树起静态服务器（目录
+默认当前目录；默认端口 4321，占用则递增）。力导向页面/链接图谱、带 mermaid 渲染的 markdown 阅读、搜索 + 类型过滤、明暗主题、
 可拖分栏，以及**实时刷新**：`fs.watch` → SSE → 浏览器重取图谱。四个浏览器库从 CDN 按锁版本 + SRI 加载
-（`force-graph`、`marked`、`dompurify`、`mermaid`）；服务器本身零 npm 依赖。
+（`force-graph`、`marked`、`dompurify`、`mermaid`）；服务器本身零 npm 依赖。页内相对路径图片
+（`![](shots/a.png)`）由同源 `/vault/` 路由从 wiki 目录直接提供——仅图片扩展名、路径只解析在 wiki
+目录内并拒绝目录穿越，wiki 里的截图因此在阅读栏直接显示；frontmatter 的 `key: >-` / `|` 多行块
+标量会在解析前折叠成单行。
 
 ## 安装
 

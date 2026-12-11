@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Standalone preview CLI: serve any OpenWiki-style markdown directory in the
- * browser with live reload. No agent, no database, no config home.
+ * Standalone preview CLI: serve any markdown note directory (the current
+ * directory by default) in the browser with live reload. No agent, no
+ * database, no config home.
  */
 import path from "node:path";
 import { runVisualizeServer } from "./server.js";
@@ -21,7 +22,7 @@ function fail(message: string): never {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  let wikiDir = "openwiki";
+  let wikiDir = ".";
   let port = 4321;
   let open = true;
   let sawPositional = false;

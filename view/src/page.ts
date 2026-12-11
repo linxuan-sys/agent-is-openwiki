@@ -24,7 +24,7 @@ function renderPage(): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>openwiki view</title>
+<title>wiki view</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <script
@@ -52,7 +52,7 @@ function renderPage(): string {
 <body>
 <div class="topbar">
   <div class="brand">
-    <div class="title">openwiki view<small id="wiki-name">wiki preview</small></div>
+    <div class="title">wiki view<small id="wiki-name">wiki preview</small></div>
   </div>
   <div class="spacer"></div>
   <div class="live-pill" id="live"><span class="live-dot"></span><span id="live-text">Live</span></div>

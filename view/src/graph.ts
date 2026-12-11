@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
 import type { WikiEdge, WikiGraph, WikiMeta, WikiNode } from "./graph-types.js";
+import { WIKILINK } from "./client-lib.js";
 
 export type { WikiGraph } from "./graph-types.js";
 
@@ -19,12 +20,6 @@ const EXCLUDED_FILES = new Set(["INSTRUCTIONS.md", "log.md"]);
  * Matches a relative markdown link target (`foo.md`, optionally with an `#anchor`).
  */
 const MARKDOWN_LINK = /\]\(([^)\s]+\.md)(?:#[^)]*)?\)/g;
-
-/**
- * Matches an Obsidian-style wikilink (`[[page]]`, `[[page#anchor]]`,
- * `[[page|alias]]`). Embeds (`![[...]]`) are not page references and are skipped.
- */
-const WIKILINK = /(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
 
 /**
  * Strip a single pair of surrounding single or double quotes.
@@ -45,7 +40,15 @@ function splitFrontmatter(raw: string): { meta: RawMeta; body: string } {
   if (end === -1) {
     return { meta: {}, body: raw };
   }
-  const block = raw.slice(3, end).trim();
+  const block = (raw.slice(3, end).trim() + "\n")
+    // Fold YAML block scalars (`key: >-` / `|` plus indented continuation lines)
+    // into one line so the plain key/value parser below sees a normal scalar.
+    // Dashed lists have no block indicator, so they stay untouched.
+    .replace(
+      /^([A-Za-z0-9_]+):[ \t]*[>|][+-]?[ \t]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)+)/gm,
+      (_m, key: string, content: string) =>
+        `${key}: ${content.trim().replace(/\s*\n\s*/g, " ")}\n`,
+    );
   const newlineAfterClose = raw.indexOf("\n", end + 1);
   // A closing `---` that ends the file is a valid frontmatter close, so the
   // page body is empty.
@@ -233,7 +236,7 @@ export async function buildGraph(wikiRoot: string): Promise<WikiGraph> {
   );
   const edges = linkNodes(nodes, wikiRoot);
   return {
-    root: path.basename(wikiRoot),
+    root: wikiRoot,
     generatedAt: new Date().toISOString(),
     types: [...new Set(nodes.map((node) => node.type))].sort(),
     nodes,
