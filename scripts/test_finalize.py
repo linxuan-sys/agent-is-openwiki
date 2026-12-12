@@ -1904,7 +1904,7 @@ class TestReviewFixes(TempWiki):
 
     def test_sequence_cross_and_async_arrows_pass(self):
         for arrow in ("-x", "--x", "-)", "--)", "->", "-->", "->>", "-->>"):
-            p = self.write("a.md", "---\ntype: Reference\n---\n\n```mermaid\n"
+            self.write("a.md", "---\ntype: Reference\n---\n\n```mermaid\n"
                            "sequenceDiagram\n  A%sB: msg\n```" % arrow)
             self.assertEqual(finalize.pass_mermaid(self.wiki), [],
                              "arrow %r degraded" % arrow)

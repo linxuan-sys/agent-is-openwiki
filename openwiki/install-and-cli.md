@@ -3,7 +3,7 @@ type: 子系统概念
 title: wiki CLI —— 安装、符号链接与会话通知
 description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: group/free, at: 2026-12-09T12:56:05Z }
+generated: { by: group/free, at: 2026-12-11T21:06:05Z }
 ---
 
 # wiki CLI —— 安装、符号链接与会话通知
@@ -11,12 +11,15 @@ generated: { by: group/free, at: 2026-12-09T12:56:05Z }
 这个 agent 的定义只是一个技能目录,包在它外面的 npm 包刻意做得很薄。它的全部安装表面就是 [`scripts/bin.cjs`](../scripts/bin.cjs)(即 `wiki` bin),install/uninstall 委托给 [`scripts/install.cjs`](../scripts/install.cjs),预览委托给 [view/](view-preview.md)。零运行时依赖 —— 只用 Node 内建模块 —— 因为交付物是提示词文件,不是代码。
 
 ```
-wiki view [wiki-dir] [--port N] [--no-open]   preview an openwiki/ wiki in the browser
+wiki view [wiki-dir] [--port N] [--no-open]   preview any markdown directory in the browser
 wiki install [claude|pi|codex|opencode|other]   symlink the skill + route a session-start wiki notice
 wiki uninstall [claude|pi|codex|opencode|other] remove those symlinks and hooks
 ```
 
-target 默认 `other`(`parse()` 里 `target: "other"`,scripts/install.cjs:50-57);已不再有
+`wiki view` 的 `[wiki-dir]` 省略时默认**当前目录**(`let wikiDir = "."`,
+view/src/cli.ts:25),预览面向任意 markdown 目录,不再只限 openwiki/ 的 wiki
+(README.md:28、113-114)。target 默认 `other`(`parse()` 里 `target: "other"`,
+scripts/install.cjs:50-57);已不再有
 `all`——usage 文本(scripts/install.cjs:30-49)只列五个 target。
 
 ## install 实际做了什么
