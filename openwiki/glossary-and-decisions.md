@@ -3,7 +3,7 @@ type: 子系统概念
 title: 术语表与决策记录 —— 两个手写区
 description: openwiki/glossary.md 与 openwiki/decisions/ 是仓库里唯一不由源码派生的内容：一个词指什么、当初为什么这么选。本页说明它们的格式、openwiki-terms 技能如何维护它们，以及 finalizer、planner 与 Step 0 如何一致地把它们当空气。
 tags: [openwiki-cc, openwiki-terms, glossary, adr, hand-written]
-generated: { by: group/free, at: 2026-12-13T09:49:44Z }
+generated: { by: group/free, at: 2026-12-13T12:44:14Z }
 ---
 
 # 术语表与决策记录 —— 两个手写区
@@ -97,14 +97,17 @@ openwiki 技能 (update) ──► 概念页 / quickstart / index.md
    正常回填与盖戳，这条区分由 `TestAuthoredArea.test_only_the_root_glossary_is_excluded` 守着。
 2. **planner 纪律**：`SKILL.md` 的共享纪律明确写着手写区"永不放进 Phase 1 计划，永不重写、
    补 front matter 或删除，不参与链接校验与 claims 对账"。
-3. **Step 0 / Step 1 的过滤**：空转检查与交给规划者的 Git 变更摘要都先剔掉 `glossary.md`、
-   `decisions/`、`experience/` 与 `.last-update.json` 这四类路径 —— 它们的未提交改动不构成
-   跑模型的理由，也不该让规划者以为要去动它们。
+3. **Step 0 / Step 1 的过滤**：空转检查与交给规划者的 Git 变更摘要都先剔掉同一组非证据
+   路径 —— `.last-update.json`、`glossary.md`、`decisions/`、`experience/`，以及仓库根的
+   `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db` —— 它们的未提交改动
+   不构成跑模型的理由，也不该让规划者以为要去动它们。
 
-与[经验层](experience-layer.md)相比，这里少一道导航：`render_index` 只给
-`experience/index.md` 发那一条根索引条目，而术语表与决策记录**没有任何索引条目**。它们不是
-供人从头读到尾的页面，而是查询用的参考数据，入口是会话开始的 wiki 通知与这个技能本身；给
-它们发索引条目只会把"手写区"重新变成"文档页"。
+与[经验层](experience-layer.md)相比，这里少一道自动导航：`render_index` 只给
+`experience/index.md` 发那一条根索引条目，而术语表与决策记录**没有任何索引条目** —— 给它们
+发条目只会把"手写区"重新变成"文档页"。可达性因此落在正文上：`openwiki` 技能要求写涉及手写区
+的页面时用相对链接指向 `glossary.md`（仅当文件存在，否则会被标注成断链），术语表页尾则留一节
+「决策记录」列出已有 ADR 的相对链接。手写区自己被排除在链接校验之外，所以这些链接不会反过来
+把生成流程拖进来。
 
 ## 边界
 

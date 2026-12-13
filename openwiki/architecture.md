@@ -3,7 +3,7 @@ type: 架构总览
 title: 架构 —— 一次运行如何执行
 description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: group/free, at: 2026-12-13T10:59:02Z }
+generated: { by: group/free, at: 2026-12-13T12:46:09Z }
 ---
 
 # 架构 —— 一次运行如何执行
@@ -87,8 +87,9 @@ OpenWiki 跑过），使新鲜度检查反映真实的上次运行。
 **Step 1 —— 采集更新上下文**（任何写入之前；全部 `git --no-pager`，全部只读）。总是执行
 `rev-parse HEAD` 和 `status --short`。带 `gitHead` 的 update 还要 `diff --name-only
 gitHead..HEAD` 加 `log gitHead..HEAD` 用于定向 —— 变更路径列表就是规划器的更新窗口。组装
-交给规划者的摘要时，先剔掉同样四类非证据路径（`.last-update.json`、`glossary.md`、
-`decisions/` 下、`experience/` 下）：它们留在摘要里只会让规划者以为那些文件也要重写。init、
+交给规划者的摘要时，先剔掉同样那组非证据路径（`.last-update.json`、`glossary.md`、
+`decisions/` 下、`experience/` 下，以及仓库根的 `.openwiki-run.json`、`.openwiki-plan.json`、
+`.openwiki-claims.db`）：它们留在摘要里只会让规划者以为那些文件也要重写。init、
 或没有先前元数据的 update，则改为 `log --max-count=20`。历史是一门纪律，不是规定的固定
 文本块。`.openwikiignore` 检查选择 git 历史/发现式提示词变体，并为整次运行设定读取边界。
 收尾的结构化整理同样在边界内：`markdown_files` 与 `_iter_dirs` 会跳过命中的文件与目录，
@@ -145,7 +146,9 @@ worker 只拿到自己的计划条目：update worker 先读当前页面，只�
 worker 恰好写一页，此外不拥有任何东西。
 
 每个页面必须以合法的 OKF v0.2 概念 front matter 开头（`type` 必填；`title`、
-`description`、`tags` 建议）。worker 不得手工撰写 `generated`、`verified`、`sources`、
+`description`、`tags` 建议）。代码只在页面完全没有 front matter 时兜底派生 `type` 与
+`title` 两个字段 —— 不猜 `description`：参考实现明确写过"代码猜出来的 description 通常
+很差"，所以宁可空着让 worker 写。worker 不得手工撰写 `generated`、`verified`、`sources`、
 `timestamp` 或 OpenWiki 控制字段 —— 那些归 OpenWiki 所有。旧 v0.3.3 移植版的
 skeleton-critic 与 QA-verifier 子智能体波次已经移除：参考实现删除了这两个子系统，每页
 worker 模型取而代之。**图示纪律**如今来自参考实现的共享提示词块：当运行时流程、生命周期、
@@ -172,7 +175,9 @@ python3 <finalizer> claims-submit <page-id> <payload.json>
 python3 <Step 2 的路径> openwiki --actor <你正在运行所用的模型>
 ```
 重新生成每个目录的 `index.md`（根目录带 `okf_version: "0.2"`），用 HTML 注释标注断开的
-内部链接而不是删除任何东西，对每个 ```mermaid 围栏做结构化 lint（行尾悬空的箭头也算坏围栏）（失败的围栏降级为 ```text
+内部链接而不是删除任何东西（判定规则集与参考实现对齐：图片 `![]()` 与写在行内代码里的链接
+不校验；同文件 `#锚点` 校验、`#L10-L20` 行锚点不校验；`/` 开头的根绝对链接判错；`../`
+越过仓库根判错；锚点 slug 保留组合标记，例如分解重音与 `é` 等价），对每个 ```mermaid 围栏做结构化 lint（行尾悬空的箭头也算坏围栏）（失败的围栏降级为 ```text
 并附修复注释），将 Claim 证据与 Step 2 的源哈希对账（过期 Claim 在页面中得到修复注释、
 账本中 `status: stale`；复核后未变的证据恢复 `current`，对应注释由收尾清除；
 `claims-submit` 提交时就把证据源哈希记进账本，不必等下一次快照），然后对账 **generated 溯源**：
@@ -221,7 +226,8 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
   时这条推理链断掉，所以 provenance 宁可不写：缺基线就不盖任何戳（参考实现把 prepare 与
   finalize 放在同一次调用里，永远有基线；拆成两条命令后才需要这道守卫）。只有
   `.last-update.json` 在空转时按设计刷新时间戳 —— 而且门关心的树哈希不含它。
-- 基线或账本文件坏掉时（手改坏 JSON、写到一半断电），`--snapshot` 重建基线并打印
+- 状态文件是**原子写**的（`_write_atomic`：先写 `.tmp` 再 `os.replace`），所以写到一半
+  断电不可能留下半截基线 —— 坏基线只可能来自人手改。真坏掉时 `--snapshot` 重建基线并打印
   `baseline unreadable (...), rebuilt`；账本打不开时收尾打印
   `claims ledger unreadable (...); claim check skipped` —— 两者都不静默，静默会让人以为
   已经盖过戳、已经核对过命题。
@@ -254,6 +260,20 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
   紧跟在 `pass_indexes` 之后运行，因此链接到缺失的目标会在同一次运行中把根索引标注为
   断链；而只有索引的空壳会宣传一个背后空无一物的层。*嵌套的* `experience/` 正是排除
   机制要抓的事故，保持不被链接 —— `report_excluded_dirs` 会转而对它告警。
+
+## 可写范围（硬约束）
+
+技能顶部有一节优先级最高的硬约束，任何阶段、宿主或追加指令都不能放宽：一次运行只写
+`openwiki/` 下由本次运行生成或更新的页面与 `index.md`、`openwiki/.last-update.json`，以及
+仓库根的 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`。源码、测试、
+构建与包配置、`README`、`AGENTS.md` / `CLAUDE.md`、`.gitignore`、`.openwikiignore`、CI 与
+钩子配置、以及 `openwiki/glossary.md` 与 `openwiki/decisions/` 全部只读；暂存、提交、推送、
+建分支、删除文件同样禁止，唯一例外是工作目录不是 git 仓库时跑一次 `git init -q`。
+
+理由不是礼貌，是可验证性：wiki 的证据链要求"页面说的每件事都能在只读的源码里指出来"，一旦
+运行顺手改了代码，同一份证据既是被描述的对象又是被修改的对象，幂等与 claims 对账都失去意义；
+而提交权属于用户，脚本与技能都不越界。要把文档写对却需要改代码时，运行停下报告缺什么，而不是
+先改了再说。
 
 ## 根智能体文件接线
 

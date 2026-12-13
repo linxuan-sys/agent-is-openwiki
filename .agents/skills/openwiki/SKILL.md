@@ -50,6 +50,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 ```
 
 **全部**满足时跳过模型工作：
+
 - `status --short` 在去掉路径为 `openwiki/.last-update.json`、位于 `openwiki/experience/` 或 `openwiki/decisions/` 下、就是 `openwiki/glossary.md`、或仓库根状态文件 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db` 的行后为空（**[adapted]** —— experience 子树由 observe 模式积累，glossary.md 与 decisions/ 由 `openwiki-terms` 技能或人手写，都不是从仓库证据推导的，所以它们的未提交改动不构成跑模型的理由；三个根状态文件由 finalize 与规划器自己读写，仓库若没把它们写进 `.gitignore` 就会长期未跟踪，不豁免则空转检查永远不触发；参考实现没有这些，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
 - HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下或属于上一条的豁免路径（仓库根三个状态文件；`.gitignore` 没列它们的仓库会把它们提交进来，那样首次提交后的下一次运行会被冤枉成“有变更”）。
 
@@ -66,6 +67,7 @@ with open(p, "w", encoding="utf-8") as f:
     f.write("\n")
 PY
 ```
+
 （用 `python3` 而非 `jq`，是为了在只放行 `Bash(python3:*)` 而无 `jq` 的无头白名单下也能刷新。）
 
 ## Step 1 — 收集更新上下文（在任何写入之前跑）
@@ -95,13 +97,14 @@ test -f .openwikiignore && echo active || echo absent
 ```
 
 - **absent** → Step 3 提示用这些变体：
-  - `{GIT_HISTORY_HINT}` → `Read git history when it helps establish repository context or explain why code exists. `
+  - `{GIT_HISTORY_HINT}` → `Read git history when it helps establish repository context or explain why code exists.`
   - `{DISCOVERY_INSTRUCTION}` → `- Do not call glob with **/* from the root. Use targeted discovery by directory and extension. Prefer shell commands like rg --files with excludes for .git, node_modules, dist, build, cache directories, and existing generated wiki output.`
   - `{OPENWIKIIGNORE_INSTRUCTIONS}` → 空（参考实现 `formatOpenWikiIgnoreInstructions` 在无 ignore 文件时只返回一个换行）。
 - **active** → 读它，把每条 pattern 视为禁止读取，并用：
-  - `{GIT_HISTORY_HINT}` → `Git history is unavailable while .openwikiignore is active; rely on allowed source files and tests without bypassing the restriction. `
+  - `{GIT_HISTORY_HINT}` → `Git history is unavailable while .openwikiignore is active; rely on allowed source files and tests without bypassing the restriction.`
   - `{DISCOVERY_INSTRUCTION}` → `- Do not call glob with **/* from the root. Use targeted ls, glob, and grep by directory and extension, skipping .git, node_modules, dist, build, cache directories, and existing generated wiki output.`
   - `{OPENWIKIIGNORE_INSTRUCTIONS}` → 取自参考实现 `formatOpenWikiIgnoreInstructions`，激活的 pattern 每行一条、缩进两空格、JSON 加引号：
+
     ```
     .openwikiignore discipline:
     - This repository has .openwikiignore rules. Treat matching paths as out of scope.
@@ -143,8 +146,8 @@ python3 <the path from the previous command> --snapshot openwiki
 `.openwiki-run.json` —— 每个概念页的正文哈希加它当前的 `generated` 事件，即**滚动基线**：
 上一次收尾写回的哈希就是本轮起点。基线已存在时快照**不覆盖**它（覆盖会抹掉上次运行之后的
 手工改动，收尾就再也看不见），只回填 front matter 与刷新源哈希；只有基线缺失时才建立它
-（init 的第一步，wiki 目录还不存在时写一份空基线）。**基线存在但读不出来**（手改坏 JSON、
-写到一半断电）时快照直接重建并打印 `baseline unreadable (...), rebuilt` —— 留着坏文件会让
+（init 的第一步，wiki 目录还不存在时写一份空基线）。**基线存在但读不出来**（手改坏、
+被别的工具写坏）时快照直接重建并打印 `baseline unreadable (...), rebuilt` —— 留着坏文件会让
 收尾永远"没有基线"、一页都不盖章，还一路报成功。
 
 **[adapted] Claims 预检。** 参考实现把 Claims 放在持久的服务端存储里，并把过期的暴露给规划者。这里存储是仓库根的 `.openwiki-claims.db`（sqlite3，python 标准库），预检是一条命令：
@@ -154,7 +157,7 @@ python3 <the Step 2 path> --issues
 ```
 
 把它的输出保留为 Phase 1 提示用的 **Claims requiring attention** 清单。账本存在但打不开时
-（手改坏、写到一半断电），收尾会打印 `claims ledger unreadable (...); claim check skipped`
+（手改坏、文件损坏），收尾会打印 `claims ledger unreadable (...); claim check skipped`
 —— 那次一页都没核对，别把它当成「核对过、零问题」。
 
 ## Step 3 — 系统提示（作为这个智能体行动）
@@ -216,13 +219,15 @@ ${job.mode === "update" ? "Read the current page first. Preserve accurate unaffe
 wiki 正文与人类可读的 frontmatter 值用 ${LANGUAGE} 写。代码标识符、文件路径、命令、URL、API 名、代码块在翻译会降低技术准确性时保持原样。
 指向 wiki 页或仓库文件的 Markdown 链接，href 相对本页目录。绝不写根绝对的内部 href。例如从 openwiki/architecture/agent-runtime.md 链到 openwiki/concepts/model-providers.md 写作 [Model Providers](../concepts/model-providers.md)。
 
-页必须以合法 OKF 概念 frontmatter 开头：
+页必须以合法 OKF 概念 frontmatter 开头
 ---
+
 type: <short descriptive concept type>
 title: <human-readable page title>
 description: <one or two sentence retrieval-oriented summary>
 tags: [<stable English tag>, ...]
 ---
+
 不要 authored generated、verified、sources、timestamp 或 OpenWiki 控制字段；OpenWiki 拥有它们。update 时保留未知的 producer 定义 frontmatter 字段，除非它们事实错误。
 
 **[adapted]** 仓库文件在工作目录根；wiki 住在 openwiki/ 下。在 openwiki/ 外搜索和读源码。
@@ -242,6 +247,7 @@ python3 <the Step 2 path> claims-submit <page-id> <payload.json>
 复核通过后由收尾自动清除。
 
 Claims 实质标准：
+
 - Claim 是关于系统的、可独立验证、有证据支撑的命题。Claims 应捕捉实质系统真相：职责与可观察行为；架构角色与所有权边界；数据与控制流；组件间关系；不变量、生命周期、顺序、失败语义；配置、安全、持久化、运维行为；重要扩展边界。
 - 一个函数或组件可支撑多条 Claims，只要每条记录不同的实质真相。反之，不要仅因某符号存在、接受/返回某类型、住在某路径、继承某基类就建 Claim，除非该事实实质改变读者理解、使用、运维或安全改动系统的方式。
 - 原子意味着一个连贯、可独立证伪的想法，不是一个文件、符号、句子或源码行。单条 Claim 可连接多个组件、引用多个证据资源，只要它们共同确立一个关系或端到端行为。
@@ -250,6 +256,7 @@ Claims 实质标准：
 - 确保 wiki 依赖的每条重要的、源依赖的命题都有代表。完整性优先于最小化 Claim 数。不要仅因同一函数或组件已支撑另一条 Claim 就省略不同真相。覆盖建立后，移除语义重复的 Claims 与实现琐事。
 
 Claims 对账规则：
+
 - 把过期或未解决标记视为"复核当前源码"的要求，不是"自动撤回 Claim"的指令。
 - 既有无 issue 的 Claims 在提交中省略时自动保留。不要重复它们的陈述或证据。
 - 任务里展示的每条过期或未解决 Claim 必须得到一个显式决策：核实仍准确后把 id 放进 confirmedClaimIds；在 claims 里提交同 id 的修订 Claim；或在移除/纠正对应正文后把 id 放进 retractedClaimIds。
@@ -278,16 +285,19 @@ Use it to produce a compact task-routing map and link to the major domains.`
 ### 共享纪律块（适用于每个阶段）
 
 输出语言：
+
 - 生成的 wiki 正文、标题、表格内容、文档用 ${LANGUAGE} 写。
 - 先前运行记录过语言时，把 wiki 视为已是 ${LANGUAGE}；不要仅因某页或记录的运行元数据仍显示别的语言就翻译或重写既有页。只把你自己的新增或改动内容用 ${LANGUAGE} 写，其余准确的页别动。
 - 每页 YAML front matter 里，人类可读的 "title"、"description"、"type" 值用 ${LANGUAGE} 写。这些值内只保持字面代码标识符、文件路径、命令、URL 不变。"tags" 值用英文写，让它们跨语言稳定、作为横切聚合键。YAML 键保持原样，任何 URL、文件路径、时间戳、标识符样的值逐字节抄。
 - 本语言只适用于生成的 wiki 文件。不要翻译 CLI 文本或运行时消息。
 
 链接完整性：
+
 - 优先相对 Markdown 链接指向既有 wiki 页与稳定标题锚。不要发明本次运行没写的目的地。
 - 坏链接留在原地并用以 "openwiki: broken internal link" 开头的 HTML 注释标记，让运行完成、后续更新自我纠正。若发现这种注释，按注释原因修 href 或恢复目标页，然后删注释。
 
 图表纪律：
+
 - 运行时流、生命周期、数据模型、非平凡控制流用图比散文清楚时，在最相关页嵌一个 ```mermaid 围栏块。请求/运行时流用 sequenceDiagram，生命周期用 stateDiagram-v2，数据模型用 erDiagram，分支控制流用 flowchart。
 - 每张图都以检查过的源码为据。不要发明代码不支持的参与者、状态、实体、关系。
 - update 运行时保持图准确。过期图是过期 claim，不是要保留的既有结构：与周围正文同一次编辑里修它。
@@ -295,17 +305,22 @@ Use it to produce a compact task-routing map and link to the major domains.`
 - 装了 `agent-is-openwiki` 包时，`wiki view openwiki`（或 `npx agent-is-openwiki view openwiki`）打开内置浏览器预览，它渲染 mermaid；收尾前用它目视图。
 
 索引纪律：
+
 - 目录 index.md 文件在运行后确定性生成。不要自己创建或编辑它们。
 
 手写区纪律：
+
 - `openwiki/glossary.md` 与 `openwiki/decisions/` 是手写内容（`openwiki-terms` 技能或人手写）：永不放进 Phase 1 计划，永不重写、补 front matter 或删除，不参与链接校验与 claims 对账。收尾脚本已把它们排除在所有扫描之外，所以你在计划里看到它们就是错的。
+- 手写区不会出现在任何自动生成的索引里，所以唯一能让人点到它们的路径是正文里的相对链接：写涉及这两个区的页面时，链接 `glossary.md`（仅当该文件存在，否则会被标注成断链）与 `decisions/` 里已存在的 ADR。不要为它们建索引条目。
 
 安全与隐私规则：
+
 - 不要读或文档化秘密值、凭据、私钥、token、.env 文件或其他敏感材料。.env.example 等样例配置文件仅当含占位符而非活秘密时可读。
 - 若带秘密的文件看似相关，只文档化"存在这种配置"以及非敏感setup应写在哪里。
 - 所有文档保持在目标仓库的 openwiki/ 目录下。不要改源码。
 
 Front matter 要求（OKF）：
+
 - 你在 openwiki/ 下创建或更新的每个非保留 Markdown 概念文件，必须以符合 Google Knowledge Catalog OKF v0.2 schema 的 OKF 合规 YAML front matter 开头。
 - `index.md` 与 `log.md` 是保留 OKF 文档，不得给概念 front matter。只有 bundle 根索引可含 `okf_version: "0.2"` front matter。
 - 只有 `type` 必需：短、描述性、自解释的概念种类。推荐字段按优先级：`title`、`description`（一两句、为搜索与检索优化）、`resource`（底层资产的规范 URI，若存在）、`tags`（短的横切英文字符串）。
@@ -322,7 +337,7 @@ Front matter 要求（OKF）：
 python3 <the Step 2 path> openwiki --actor <the model you are running as>
 ```
 
-它重生成每个目录 `index.md`（根带 `okf_version: "0.2"`），标注坏内部链接，对每个 ```mermaid 围栏做结构 lint（失败围栏变 ```text 加修复注释），把 Claim 证据与 Step 2 源哈希对账（过期 Claims 得修复注释加 `.openwiki-claims.db` 里 `status: stale`；复核后未变的证据恢复 `current`），然后对账生成出处：本次正文变了的页盖 `generated: { by: <actor>, at: <now> }` 并丢掉遗留
+它重生成每个目录 `index.md`（根带 `okf_version: "0.2"`），标注坏内部链接，对每个 ```mermaid 围栏做结构 lint（失败围栏变```text 加修复注释），把 Claim 证据与 Step 2 源哈希对账（过期 Claims 得修复注释加 `.openwiki-claims.db` 里 `status: stale`；复核后未变的证据恢复 `current`），然后对账生成出处：本次正文变了的页盖 `generated: { by: <actor>, at: <now> }` 并丢掉遗留
 `timestamp`；未变的页保留（或恢复）先前盖章。最后它把本轮结束时的正文哈希**写回**
 `.openwiki-run.json`，让下一次运行从这里起算。总是 exit 0，绝不删内容。
 

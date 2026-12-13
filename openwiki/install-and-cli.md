@@ -3,7 +3,7 @@ type: 子系统概念
 title: wiki CLI —— 安装、符号链接与会话通知
 description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的双技能符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: group/free, at: 2026-12-13T10:45:51Z }
+generated: { by: group/free, at: 2026-12-13T12:35:09Z }
 ---
 
 # wiki CLI —— 安装、符号链接与会话通知
@@ -171,4 +171,3 @@ devDependencies 为 `typescript` 与 `@types/node`,均不随包发布,`npm run b
 - [quickstart.md](quickstart.md) —— 从用户视角看安装与运行。
 - [architecture.md](architecture.md) —— 技能加载后一次 wiki 运行如何执行。
 - [view-preview.md](view-preview.md) —— `wiki view` 浏览器预览。
-<!-- openwiki: stale claim c1: evidence source changed: README.md; evidence source changed: README.md -->
