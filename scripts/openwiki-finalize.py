@@ -1008,6 +1008,11 @@ def _split_fields(text):
     return newline, lines, body
 
 
+def _render_fields(newline, lines, body):
+    """Reassemble a document from its front matter lines and body."""
+    return "---" + newline + newline.join(lines) + newline + "---" + newline + body
+
+
 def set_generated_event(text, by, at):
     """Set or replace the `generated: { by, at }` flow mapping.
 
@@ -1021,10 +1026,16 @@ def set_generated_event(text, by, at):
         # No block at all (migrate normally guarantees one); create minimal.
         return "---\n%s\n---\n\n%s" % (line, body.lstrip("\r\n"))
     newline, lines, body = _split_fields(text)
-    out = [line if _is_key_line(l, "generated") else l for l in lines]
-    if not any(_is_key_line(l, "generated") for l in lines):
+    out, seen = [], False
+    for candidate in lines:
+        if _is_key_line(candidate, "generated"):
+            out.append(line)
+            seen = True
+        else:
+            out.append(candidate)
+    if not seen:
         out.append(line)
-    return "---" + newline + newline.join(out) + newline + "---" + newline + body
+    return _render_fields(newline, out, body)
 
 
 def remove_field(text, key):
@@ -1033,8 +1044,7 @@ def remove_field(text, key):
     if fields_text is None:
         return text
     newline, lines, body = _split_fields(text)
-    out = [l for l in lines if not _is_key_line(l, key)]
-    return "---" + newline + newline.join(out) + newline + "---" + newline + body
+    return _render_fields(newline, [l for l in lines if not _is_key_line(l, key)], body)
 
 
 def canonicalize_terminal(text):
@@ -1072,7 +1082,7 @@ def repair_frontmatter(text):
                 and not line.split(":", 1)[1].strip()):
             continue
         out.append(line)
-    return "---" + newline + newline.join(out) + newline + "---" + newline + body
+    return _render_fields(newline, out, body)
 
 
 def body_hash(text):
