@@ -341,15 +341,20 @@ def markdown_files(wiki):
     return sorted(files)
 
 
-def pass_frontmatter(wiki):
-    """Backfill OKF front matter. Returns the list of changed paths."""
-    changed = []
+def _pages(wiki):
+    """Every non-reserved page that can be read, as (path, text)."""
     for path in markdown_files(wiki):
         if path.name in RESERVED:
             continue
         text = read_text_or_none(path)
-        if text is None:
-            continue
+        if text is not None:
+            yield path, text
+
+
+def pass_frontmatter(wiki):
+    """Backfill OKF front matter. Returns the list of changed paths."""
+    changed = []
+    for path, text in _pages(wiki):
         updated = ensure_frontmatter(text, path.stem.replace("-", " ").title())
         if updated != text and write_text_or_skip(path, updated):
             changed.append(str(path))
@@ -1091,12 +1096,7 @@ def write_state(wiki, migrate=True):
     produced. Returns (migrated_count, snapshot_count)."""
     migrated = len(pass_frontmatter(wiki)) if migrate else 0
     entries = []
-    for path in markdown_files(wiki):
-        if path.name in RESERVED:
-            continue
-        text = read_text_or_none(path)
-        if text is None:
-            continue
+    for path, text in _pages(wiki):
         entry = {"page": path.relative_to(wiki).as_posix(),
                  "bodyHash": body_hash(text)}
         event = read_generated_event(text)
@@ -1600,12 +1600,7 @@ def pass_provenance(wiki, actor, at, state_path):
         return []
     entries = {e["page"]: e for e in snapshot}
     changed = []
-    for path in markdown_files(wiki):
-        if path.name in RESERVED:
-            continue
-        text = read_text_or_none(path)
-        if text is None:
-            continue
+    for path, text in _pages(wiki):
         rel = path.relative_to(wiki).as_posix()
         prior = entries.get(rel) if entries is not None else None
         body_changed = prior is None or prior.get("bodyHash") != body_hash(text)
