@@ -41,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.21"
+VERSION = "0.9.23"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -1494,7 +1494,17 @@ def pass_provenance(wiki, actor, at, state_path):
     sync and link validation, exactly like the reference `generated_provenance`
     operation. Skips reserved files and unreadable pages, never failing."""
     snapshot = read_state(state_path)
-    entries = {e["page"]: e for e in snapshot} if snapshot is not None else None
+    if snapshot is None:
+        # No baseline: this run was not preceded by `--snapshot`, so there is
+        # no evidence about which pages changed. Stamping every page would
+        # rewrite every `generated.at` with the current run's clock, which is
+        # a lie about when each body last changed (and the state file is
+        # deleted at the end of a run, so a second bare finalize would do it
+        # again). Say so and touch no front matter at all.
+        print("openwiki-finalize: provenance skipped — no snapshot state; "
+              "run --snapshot before finalize")
+        return []
+    entries = {e["page"]: e for e in snapshot}
     changed = []
     for path in markdown_files(wiki):
         if path.name in RESERVED:

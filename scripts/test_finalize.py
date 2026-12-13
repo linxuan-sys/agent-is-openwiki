@@ -923,6 +923,42 @@ class TestIdempotence(TempWiki):
         self.full_run()
         self.assertEqual(self.snapshot(), after_one)
 
+    def test_bare_finalize_without_snapshot_keeps_stamps_and_bodies(self):
+        """A finalize run that was not preceded by --snapshot has no baseline,
+        so it must not guess: no page is stamped, and the warning says why.
+        Without this guard every page's `generated.at` is rewritten with the
+        current clock on every bare finalize."""
+        page = self.write(
+            "kept.md",
+            "---\ntype: Playbook\ngenerated: { by: old, at: 2026-01-01T00:00:00Z }\n---\n"
+            "\n# Kept\n\nBody.\n")
+        before = page.read_text(encoding="utf-8")
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("provenance skipped", r.stdout)
+        self.assertEqual(page.read_text(encoding="utf-8"), before)
+
+    def test_bare_finalize_without_snapshot_does_not_stamp_a_fresh_page(self):
+        page = self.write("fresh.md", "# Fresh\n\nBody.\n")
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("generated:", page.read_text(encoding="utf-8"))
+
+    def test_snapshot_then_finalize_stamps_only_the_page_that_changed(self):
+        # Baseline first, then the pages appear: that is the real order
+        # (Step 2 snapshot, Phase 2 workers, Step 3b finalize).
+        self.assertEqual(self.run_cli("--snapshot").returncode, 0)
+        changed = self.write("a.md", "# A\n\nOne.\n")
+        kept = self.write("b.md", "# B\n\nTwo.\n")
+        self.assertEqual(self.run_cli().returncode, 0)
+        kept_before = kept.read_text(encoding="utf-8")
+        self.assertIn("generated: { by:", kept_before)
+        self.assertEqual(self.run_cli("--snapshot").returncode, 0)
+        changed.write_text("# A\n\nOne, edited.\n", encoding="utf-8")
+        self.assertEqual(self.run_cli().returncode, 0)
+        self.assertEqual(kept.read_text(encoding="utf-8"), kept_before)
+        self.assertIn("One, edited.", changed.read_text(encoding="utf-8"))
+
     def test_exit_zero_on_missing_directory(self):
         script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
         r = subprocess.run(
@@ -943,9 +979,12 @@ class TestIdempotence(TempWiki):
     def test_whitespace_actor_falls_back_to_default(self):
         """An empty/whitespace --actor (possibly newline-bearing) must not be
         interpolated into front matter; it falls back to openwiki-cc."""
-        p = self.write("a.md", "# A\n\nB.\n")
         script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
-        # No snapshot: missing state is conservative, so the page is stamped.
+        # Stamping needs a baseline, and the baseline is taken before the page
+        # is written (Step 2 precedes the workers), so the page must appear
+        # after the snapshot to be seen as changed.
+        self.assertEqual(self.run_cli("--snapshot").returncode, 0)
+        p = self.write("a.md", "# A\n\nB.\n")
         r = subprocess.run(
             [sys.executable, str(script), "--actor", " \n ",
              str(self.wiki)],
@@ -1264,14 +1303,19 @@ class TestProvenancePass(TempWiki):
         self.assertIn("generated: { by: m, at: 2026-01-01T00:00:00Z }", out)
         self.assertIn("type: Playbook", out)
 
-    def test_missing_snapshot_file_stamps_everything_conservatively(self):
+    def test_missing_snapshot_file_stamps_nothing(self):
+        """No baseline is not evidence of change. Stamping every page here
+        would rewrite each `generated.at` with the current clock, so a bare
+        finalize (no preceding --snapshot) would silently lie about when the
+        bodies last changed."""
         p = self.write("a.md", "# A\n\nB.\n")
         changed = finalize.pass_provenance(
             self.wiki, "m", "2026-09-07T12:00:00Z", finalize.state_path_for(self.wiki))
-        self.assertIn("generated: { by: m, at:", p.read_text(encoding="utf-8"))
-        self.assertTrue(changed)
+        self.assertEqual(changed, [])
+        self.assertNotIn("generated:", p.read_text(encoding="utf-8"))
 
     def test_changed_page_without_any_frontmatter_gets_type_and_stamp(self):
+        self.run_snapshot()
         p = self.write("bare.md", "# Bare\n\nProse.\n")
         finalize.pass_provenance(
             self.wiki, "m", "2026-09-07T12:00:00Z", finalize.state_path_for(self.wiki))

@@ -169,13 +169,17 @@ python3 <Step 2 的路径> openwiki --actor <你正在运行所用的模型>
 账本中 `status: stale`；复核后未变的证据恢复 `current`），然后对账 **generated 溯源**：
 本次运行正文有变的页面被盖 `generated: { by: <actor>, at: <now> }` 戳并去掉任何遗留的
 `timestamp`；未变的页面保持（或恢复为）原有戳。它删除 `.openwiki-run.json`，总是以退出码
-0 退出，从不删除内容。它按契约幂等 —— 一次不改变任何页面正文的运行让每个 wiki 文件
-字节级不变 —— 否则一次空转的 `update` 会搅动文件并击穿下文描述的门。
+0 退出，从不删除内容。**没有基线就不盖戳**：`.openwiki-run.json` 缺失时（只跑了收尾而没
+先跑 Step 2）provenance 整段跳过并打印 `provenance skipped — no snapshot state`，一个
+front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at`
+刷成当前运行的时间（`TestIdempotence.test_bare_finalize_without_snapshot_keeps_stamps_and_bodies`
+等三个用例钉住）。它按契约幂等 —— 每次运行都先 `--snapshot`、且不改变任何页面正文的
+运行让每个 wiki 文件字节级不变 —— 否则一次空转的 `update` 会搅动文件并击穿下文描述的门。
 
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.21
+openwiki-finalize: version 0.9.23
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
@@ -201,7 +205,9 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
 几个相互独立的机制让重跑既便宜又诚实：
 
 - **正文哈希快照（Steps 2/3b）** —— 每页的 SHA-256 决定其 `generated` 戳是否前进。未变的
-  正文保持（或恢复为）原有戳，因此连续第二次全量运行让每个 wiki 文件字节级不变。只有
+  正文保持（或恢复为）原有戳，因此连续第二次全量运行让每个 wiki 文件字节级不变。快照缺失
+  时这条推理链断掉，所以 provenance 宁可不写：缺基线就不盖任何戳（参考实现把 prepare 与
+  finalize 放在同一次调用里，永远有基线；拆成两条命令后才需要这道守卫）。只有
   `.last-update.json` 在空转时按设计刷新时间戳 —— 而且门关心的树哈希不含它。
 - **`.last-update.json` 里的 `gitHead`** —— 下一次 `update` 据以 diff 的提交。这单个
   文件取代了参考 OpenWiki 的 SQLite checkpointer；持久的崩溃恢复被有意放弃，在这些宿主

@@ -250,10 +250,10 @@ slug、引用的证据、它提案的 skill，以及要什么成立这个判断�
 - **`TestIdempotence.test_a_populated_experience_layer_stays_byte_identical`**（第 914 行）
   把完整 CLI 跑两遍 —— snapshot 再 finalize，两轮 —— 并逐字节比较每个 `.md`。这是端到端
   版本：它能抓住只对单个 pass 成立、却在多个 pass 的交互中泄漏的排除。
-- **`TestDocClaims.test_planner_is_told_never_to_plan_the_experience_subtree`**（第 1423 行）
+- **`TestDocClaims.test_planner_is_told_never_to_plan_the_experience_subtree`**（第 1467 行）
   断言 planner 那句话存在于 `.agents/skills/openwiki/SKILL.md` —— 每个宿主都加载的唯一
   定义 —— 里，所以这道守卫无法无声地离开 planner 提示词。
-- **`TestShippedCopy`**（第 1285 行）断言随包发布在 `.agents/skills/openwiki/scripts/`
+- **`TestShippedCopy`**（第 1329 行）断言随包发布在 `.agents/skills/openwiki/scripts/`
   下的 finalizer 与 `scripts/` 下的一致 —— 所以只在一处副本里改 `EXCLUDED_DIRS` 会让整套
   测试失败。
 

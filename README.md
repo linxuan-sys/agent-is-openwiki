@@ -73,7 +73,7 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 | `--snapshot` | 准备模式：迁移 front matter、写 `.openwiki-run.json`、源哈希刷新进账本 |
 | `claims-submit <page-id> <json-file>` | 稀疏对账：`confirmedClaimIds`、修订 `claims`、`retractedClaimIds` |
 | `--issues` | 打印所有非 `current` 的 claim 后退出（update 预检） |
-| *(默认)* | 全闸：索引 → 链接 → claims → mermaid → 出处，然后删运行状态 |
+| *(默认)* | 全闸：索引 → 链接 → claims → mermaid → 出处，然后删运行状态。没有 `--snapshot` 建的基线就不盖出处戳，只打印 `provenance skipped` |
 
 各闸：
 
@@ -170,7 +170,7 @@ openwiki/                  本仓库自己生成的 wiki（自文档）
 ```bash
 pnpm install                 # 仅开发期：typescript + @types/node（不进包）
 pnpm run build               # tsc 编译 view 服务端 + 客户端、拷样式
-pnpm test                    # python3 scripts/test_finalize.py（168 测试）
+pnpm test                    # python3 scripts/test_finalize.py（171 测试）
 npm pack --dry-run           # 检查 shipping 文件清单
 npm publish                  # prepublishOnly 先重建 view/dist
 ```

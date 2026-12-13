@@ -1,7 +1,7 @@
 {
-  "updatedAt": "2026-12-13T09:50:35.000Z",
+  "updatedAt": "2026-12-13T10:05:39.000Z",
   "command": "update",
-  "gitHead": "b08b171507bfeb18d632b1e114dbad8f82208cfd",
+  "gitHead": "5edacc976bde0d1667c17d33d4bcb84191835a2e",
   "model": "group/free",
   "language": "zh",
   "status": "complete"
