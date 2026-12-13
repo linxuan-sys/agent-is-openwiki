@@ -3,7 +3,7 @@ type: 架构总览
 title: 架构 —— 一次运行如何执行
 description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: group/free, at: 2026-12-13T10:27:54Z }
+generated: { by: group/free, at: 2026-12-13T10:33:46Z }
 ---
 
 # 架构 —— 一次运行如何执行
@@ -185,7 +185,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.26
+openwiki-finalize: version 0.9.27
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、

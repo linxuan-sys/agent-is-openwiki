@@ -3,7 +3,7 @@ type: 子系统概念
 title: wiki CLI —— 安装、符号链接与会话通知
 description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的双技能符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: group/free, at: 2026-12-13T10:27:26Z }
+generated: { by: group/free, at: 2026-12-13T10:34:17Z }
 ---
 
 # wiki CLI —— 安装、符号链接与会话通知
@@ -72,6 +72,10 @@ fs.renameSync(tmp, link);
   升级后也不会残留指向已删脚本的死 hook;
 - pi 扩展文件只有以 marker 注释 `// agent-is-openwiki: wiki context hook` 开头才会被
   删除(scripts/install.cjs:114)—— 不带 marker 的文件不是我们的,原样保留。
+- 同一套 marker 检查也挡在安装侧:同名扩展或 opencode 插件已存在且不带 marker 时,install
+  直接报错退出而不是覆盖(pi: `scripts/install.cjs:200-202`;opencode: `scripts/install.cjs:295-297`)。
+- 卸载只摘自己写的条目,并顺手删掉自己造成的空壳:`hooks.SessionStart` 清空后连同 `hooks`
+  键一起删(`uninstallCcHook`),用户的 `model` 等键与其他 hook 条目不进不动。
 
 ## 会话开始通知
 

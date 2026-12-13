@@ -126,9 +126,10 @@ wiki install claude                  # claude | pi | codex | opencode | other
 安全语义：
 
 - 已存在的非符号链接 `openwiki` 技能目录**绝不覆盖**；install 拒绝并让你改名或自己删。
-- install 幂等；重跑会修复属于我们的悬空链接。
+- 扩展/插件文件（pi 的 `.ts`、opencode 的插件）同样有所有权检查：同名文件不是本包写的就拒绝安装，
+  绝不覆盖。install 幂等；重跑会修复属于我们的悬空链接。
 - `wiki uninstall <host>` 只拆解析到本包的符号链接、只摘它认得的钩子条目（含旧版命令格式）；你设置里
-  其余内容字节不动。
+  其余内容字节不动，也不留 `{"SessionStart": []}` 这种空壳。
 - 卸 npm 包（`npm rm -g agent-is-openwiki`）会留下悬空链接；`wiki uninstall` 仍靠 readlink 原文认得并拆掉。
 
 ## 使用

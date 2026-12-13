@@ -166,6 +166,13 @@ function uninstallCcHook() {
     return;
   }
   settings.hooks.SessionStart = next;
+  // Drop the shells we created, never anyone else's: leaving
+  // {"SessionStart":[]} behind is residue, and the next install would have to
+  // route around it. Foreign entries and settings keys stay untouched.
+  if (next.length === 0) {
+    delete settings.hooks.SessionStart;
+    if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
+  }
   fs.writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
   console.log(`hook removed: ${file}`);
 }
@@ -188,6 +195,11 @@ export default function (pi: any) {
   });
 }
 `;
+  // Same ownership rule as the skill symlinks: never overwrite a file this
+  // package did not write.
+  if (fs.existsSync(file) && !fs.readFileSync(file, "utf8").startsWith(PI_EXT_MARKER)) {
+    throw new Error(`${file} exists and is not this package's extension; remove it first`);
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, src);
   console.log(`extension installed: ${file}`);
@@ -280,6 +292,9 @@ export default Plugin.define({
   },
 });
 `;
+  if (fs.existsSync(file) && !fs.readFileSync(file, "utf8").startsWith(OC_PLUGIN_MARKER)) {
+    throw new Error(`${file} exists and is not this package's plugin; remove it first`);
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, src);
   console.log(`plugin installed: ${file}`);
