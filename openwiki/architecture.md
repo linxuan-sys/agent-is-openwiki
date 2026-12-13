@@ -91,6 +91,8 @@ gitHead..HEAD` 加 `log gitHead..HEAD` 用于定向 —— 变更路径列表就
 `decisions/` 下、`experience/` 下）：它们留在摘要里只会让规划者以为那些文件也要重写。init、
 或没有先前元数据的 update，则改为 `log --max-count=20`。历史是一门纪律，不是规定的固定
 文本块。`.openwikiignore` 检查选择 git 历史/发现式提示词变体，并为整次运行设定读取边界。
+收尾的结构化整理同样在边界内：`markdown_files` 与 `_iter_dirs` 会跳过命中的文件与目录，
+所以被排除的路径不会被迁移 front matter、盖章、进索引或被标注。
 
 若工作目录**不是 git 仓库**，技能只用 `git init -q` 建立基线，此外什么也不做：从不暂存、
 从不提交 —— 暂存和提交属于用户，与参考实现完全一致。首次运行因此不记录 `gitHead`（HEAD
@@ -189,7 +191,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.29
+openwiki-finalize: version 0.9.30
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、

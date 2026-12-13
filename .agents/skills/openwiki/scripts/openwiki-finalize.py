@@ -19,6 +19,7 @@ Two rules govern everything below:
 """
 import argparse
 import datetime
+import fnmatch
 import hashlib
 import json
 import pathlib
@@ -41,7 +42,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.29"
+VERSION = "0.9.30"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -65,6 +66,60 @@ EXCLUDED_DIRS = {"experience", "decisions"}
 # concepts/glossary.md is ordinary documentation that must stay visible.
 # Links *to* it still resolve: pass_links only requires the target to exist.
 EXCLUDED_FILES = {"glossary.md"}
+
+
+_IGNORE_CACHE = {}
+
+
+def _ignore_patterns(wiki):
+    """Patterns from `<wiki parent>/.openwikiignore`, or [] when absent.
+
+    The skill documents that file as a read boundary for the whole run, so the
+    structural passes honour it too: an ignored path is never migrated,
+    stamped, linked or indexed. A gitignore-style subset is enough here --
+    `dir/` prefixes, globs, `#` comments, leading `/`.
+    """
+    path = wiki.resolve().parent / ".openwikiignore"
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        return []
+    cached = _IGNORE_CACHE.get(str(path))
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    patterns = [line.strip() for line in text.splitlines()
+                if line.strip() and not line.lstrip().startswith("#")]
+    _IGNORE_CACHE[str(path)] = (mtime, patterns)
+    return patterns
+
+
+def _ignore_hit(path, wiki, patterns):
+    """True when a wiki path matches the ignore file, by wiki- or repo-relative form."""
+    if not patterns:
+        return False
+    try:
+        wiki_rel = path.resolve().relative_to(wiki.resolve()).as_posix()
+    except (ValueError, OSError):
+        return False
+    candidates = (wiki_rel, wiki.resolve().name + "/" + wiki_rel)
+    for pattern in patterns:
+        target = pattern.lstrip("/")
+        if target.startswith("./"):
+            target = target[2:]
+        as_dir = target.endswith("/")
+        target = target.rstrip("/")
+        for candidate in candidates:
+            if as_dir:
+                if candidate == target or candidate.startswith(target + "/"):
+                    return True
+            elif (fnmatch.fnmatch(candidate, target)
+                  or fnmatch.fnmatch(candidate.rsplit("/", 1)[-1], target)):
+                return True
+    return False
 
 
 def _excluded_page(path, wiki):
@@ -258,17 +313,20 @@ def _iter_dirs(root):
         children = sorted(root.iterdir(), key=lambda p: p.name)
     except OSError:
         return
+    patterns = _ignore_patterns(root)
     for child in children:
         try:
             is_real_dir = child.is_dir() and not child.is_symlink()
         except OSError:
             continue
-        if is_real_dir and child.name not in EXCLUDED_DIRS:
+        if (is_real_dir and child.name not in EXCLUDED_DIRS
+                and not _ignore_hit(child, root, patterns)):
             yield from _iter_dirs(child)
 
 
 def markdown_files(wiki):
     files = []
+    patterns = _ignore_patterns(wiki)
     for directory in _iter_dirs(wiki):
         try:
             children = directory.iterdir()
@@ -278,6 +336,7 @@ def markdown_files(wiki):
             child for child in children
             if child.suffix == ".md" and child.is_file()
             and not _excluded_page(child, wiki)
+            and not _ignore_hit(child, wiki, patterns)
         )
     return sorted(files)
 

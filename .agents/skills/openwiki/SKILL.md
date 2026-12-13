@@ -329,6 +329,9 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
 **没有基线就不盖戳。** `.openwiki-run.json` 缺失时（例如只跑了收尾而没先跑 Step 2），provenance 整段跳过并打印 `openwiki-finalize: provenance skipped — no snapshot state`，一个 front matter 字段都不写（文件在但读不出来时换报 `baseline unreadable (...); pages left unstamped`，提示重跑快照重建） —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at` 刷成当前时间。滚动基线让顺序不再敏感：改完直接收尾、或收尾前又跑了一次快照，都能看见改动并盖戳；
 重复收尾是零改动的空转。唯一需要顺序的是**第一次**运行 —— 那时还没有基线。
 
+`.openwikiignore` 同样约束收尾：命中的路径不迁移 front matter、不盖章、不进索引、不标注断链
+（它给整次运行划读取边界，结构化整理不例外）。
+
 在 wiki 工作之后跑它。它幂等：每次运行都先 `--snapshot`、且正文未变的运行让每个 wiki 文件字节不变（只有 `.last-update.json` 在 Step 4 刷新，by design）。
 
 若 Step 2 查找什么都没打印，脚本确实不可用：在最终消息里说明并跳过本步。不要手写 front matter、索引或出处——那是非确定性的，会破坏幂等。

@@ -1213,6 +1213,49 @@ class TestPunctuatedAnchors(TempWiki):
         self.assertIn(MARKER, bad.read_text(encoding="utf-8"))
 
 
+class TestOpenwikiignore(TempWiki):
+    """The ignore file is a read boundary for the whole run, the structural
+    passes included: an ignored path is never migrated, stamped or indexed."""
+
+    def ignore(self, *lines):
+        (self.tmp / ".openwikiignore").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_ignored_directory_is_never_migrated_or_indexed(self):
+        self.ignore("openwiki/vendor/")
+        kept = self.write("vendor/raw.md", "# raw\n")
+        self.write("real.md", '---\ntype: Playbook\ntitle: R\ndescription: d.\n---\n\nBody.\n')
+        finalize.pass_frontmatter(self.wiki)
+        self.assertEqual(kept.read_text(encoding="utf-8"), "# raw\n")
+        finalize.pass_indexes(self.wiki)
+        self.assertFalse((self.wiki / "vendor" / "index.md").exists())
+        self.assertNotIn("raw.md", (self.wiki / "index.md").read_text(encoding="utf-8"))
+
+    def test_ignored_glob_excludes_a_page_from_the_state(self):
+        self.ignore("*.draft.md")
+        self.write("a.draft.md", "# draft\n")
+        self.write("b.md", '---\ntype: Playbook\ntitle: B\ndescription: d.\n---\n\nBody.\n')
+        finalize.write_state(self.wiki)
+        pages = [e["page"] for e in json.loads(
+            (self.tmp / ".openwiki-run.json").read_text(encoding="utf-8"))]
+        self.assertEqual(pages, ["b.md"])
+
+    def test_comments_and_blank_lines_are_not_patterns(self):
+        self.ignore("# vendor is fine", "", "openwiki/skip-me.md")
+        self.write("keep.md", '---\ntype: Playbook\ntitle: K\ndescription: d.\n---\n\nBody.\n')
+        self.write("skip-me.md", '---\ntype: Playbook\ntitle: S\ndescription: d.\n---\n\nBody.\n')
+        finalize.write_state(self.wiki)
+        pages = [e["page"] for e in json.loads(
+            (self.tmp / ".openwiki-run.json").read_text(encoding="utf-8"))]
+        self.assertEqual(pages, ["keep.md"])
+
+    def test_no_ignore_file_leaves_every_page_visible(self):
+        self.write("a.md", '---\ntype: Playbook\ntitle: A\ndescription: d.\n---\n\nBody.\n')
+        finalize.write_state(self.wiki)
+        pages = [e["page"] for e in json.loads(
+            (self.tmp / ".openwiki-run.json").read_text(encoding="utf-8"))]
+        self.assertEqual(pages, ["a.md"])
+
+
 class TestSnapshot(TempWiki):
     def state_path(self):
         return self.tmp / ".openwiki-run.json"
