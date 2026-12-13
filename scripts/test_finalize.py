@@ -1827,6 +1827,40 @@ class TestIssues(ClaimsWiki):
                          "- a: c1 (stale) -> repo://src/a.py#L1-L2")
 
 
+class TestInitBaseline(unittest.TestCase):
+    """init 的第一步跑在 wiki 目录还不存在的时候。基线必须是"什么都没有"，
+    否则收尾没有状态可比，worker 写出的每一页都拿不到 generated 戳。"""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.wiki = self.tmp / "openwiki"   # 故意不建
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_cli(self, *extra):
+        script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
+        return subprocess.run(
+            [sys.executable, str(script)] + list(extra) + [str(self.wiki)],
+            capture_output=True, text=True, timeout=10,
+        )
+
+    def test_snapshot_before_the_wiki_exists_gives_init_a_baseline(self):
+        snap = self.run_cli("--snapshot")
+        self.assertEqual(snap.returncode, 0, snap.stderr)
+        self.assertIn("empty baseline", snap.stdout)
+        self.assertFalse(self.wiki.exists(), "snapshot must not create the wiki")
+        self.assertTrue((self.tmp / ".openwiki-run.json").exists())
+
+        self.wiki.mkdir()
+        (self.wiki / "quickstart.md").write_text("# Quickstart\n\nBody.\n",
+                                                 encoding="utf-8")
+        fin = self.run_cli()
+        self.assertEqual(fin.returncode, 0, fin.stderr)
+        self.assertIn("provenance 1", fin.stdout)
+        self.assertIn("generated:", (self.wiki / "quickstart.md").read_text(encoding="utf-8"))
+
+
 class TestMermaidLint(TempWiki):
     def page(self, diagram, lang="mermaid", fence="```"):
         return self.write("a.md",
@@ -1852,6 +1886,13 @@ class TestMermaidLint(TempWiki):
             self.assertEqual(finalize.pass_mermaid(self.wiki), [],
                              "edge %r was degraded" % edge)
             self.assertIn("```mermaid", p.read_text(encoding="utf-8"))
+
+    def test_dangling_edge_is_degraded(self):
+        p = self.page("flowchart TD\n  A[Start] -->\n  B[End]")
+        self.assertEqual(finalize.pass_mermaid(self.wiki), [str(p)])
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("```text", out)
+        self.assertIn("dangling edge", out)
 
     def test_labelled_dotted_edge_is_accepted(self):
         p = self.page("flowchart TD\n  A -. retry .-> B")

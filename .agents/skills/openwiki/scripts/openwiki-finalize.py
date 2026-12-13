@@ -41,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.24"
+VERSION = "0.9.25"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -832,6 +832,10 @@ def lint_mermaid(lines):
             if first not in _SEQ_KEYWORDS and not _SEQ_ARROW_RE.search(line):
                 return "sequence message without an arrow at diagram line %d" % (i + 1)
         elif keyword in MERMAID_FLOW_TYPES:
+            if line.rstrip().endswith(_FLOW_EDGES):
+                # 行尾悬空的箭头（`A -->` 后面什么都没接）是手写流程图最常见
+                # 的坏法，mermaid 渲染器直接报错，而单看括号与节点形状都合法。
+                return "dangling edge at diagram line %d" % (i + 1)
             if (first not in _FLOW_KEYWORDS and not _FLOW_NODE_RE.match(line)
                     and not any(edge in line for edge in _FLOW_EDGES)):
                 return "flowchart statement without an edge at diagram line %d" % (i + 1)
@@ -1552,6 +1556,19 @@ def main():
     wiki = pathlib.Path(args.wiki)
     if args.issues:
         return print_issues(wiki)
+    if args.snapshot and not wiki.is_dir():
+        # init 的第一步：wiki 还不存在，基线就是"什么都没有"。写空快照，
+        # 收尾才会把 worker 之后写出的每一页当成新增并盖戳；否则一次
+        # init 运行永远拿不到任何 generated 戳。
+        try:
+            with open(state_path_for(wiki), "w", encoding="utf-8") as f:
+                json.dump([], f, indent=2)
+                f.write("\n")
+        except OSError as exc:
+            print("openwiki-finalize: could not write state (%s)" % exc)
+            return 0
+        print("openwiki-finalize: empty baseline written (%s does not exist yet)" % wiki)
+        return 0
     if not wiki.is_dir():
         print("openwiki-finalize: no such directory: %s (nothing to do)" % wiki)
         return 0
