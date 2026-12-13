@@ -22,6 +22,7 @@ import datetime
 import fnmatch
 import hashlib
 import json
+import os
 import pathlib
 import re
 import sqlite3
@@ -1097,6 +1098,24 @@ def body_hash(text):
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
+def _write_atomic(path, text):
+    """Write via tmp + rename: a crash mid-write must never leave a truncated
+    state file, because an unreadable baseline silently disables stamping."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+        return True
+    except OSError as exc:
+        print("openwiki-finalize: could not write state (%s)" % exc)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
 def write_state(wiki, migrate=True):
     """Migrate front matter, then write the per-page body hashes + current
     generated events. This is the rolling baseline: finalize calls it again at
@@ -1112,12 +1131,7 @@ def write_state(wiki, migrate=True):
             entry["generated"] = event
         entries.append(entry)
     entries.sort(key=lambda e: e["page"])
-    try:
-        with open(state_path_for(wiki), "w", encoding="utf-8") as f:
-            json.dump(entries, f, indent=2)
-            f.write("\n")
-    except OSError as exc:
-        print("openwiki-finalize: could not write state (%s)" % exc)
+    _write_atomic(state_path_for(wiki), json.dumps(entries, indent=2) + "\n")
     return migrated, len(entries)
 
 
@@ -1652,12 +1666,7 @@ def main():
         # init 的第一步：wiki 还不存在，基线就是"什么都没有"。写空快照，
         # 收尾才会把 worker 之后写出的每一页当成新增并盖戳；否则一次
         # init 运行永远拿不到任何 generated 戳。
-        try:
-            with open(state_path_for(wiki), "w", encoding="utf-8") as f:
-                json.dump([], f, indent=2)
-                f.write("\n")
-        except OSError as exc:
-            print("openwiki-finalize: could not write state (%s)" % exc)
+        if not _write_atomic(state_path_for(wiki), "[]\n"):
             return 0
         print("openwiki-finalize: empty baseline written (%s does not exist yet)" % wiki)
         return 0

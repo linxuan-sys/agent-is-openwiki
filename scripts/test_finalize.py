@@ -41,6 +41,18 @@ class TempWiki(unittest.TestCase):
         return p
 
 
+class TestStateWrite(TempWiki):
+    def test_snapshot_writes_state_atomically(self):
+        """A crash mid-write must never truncate the baseline: the file is
+        written beside itself and renamed into place, leaving no .tmp behind."""
+        self.write("quickstart.md", "# Q\n\nBody.\n")
+        finalize.write_state(self.wiki)
+        state = finalize.state_path_for(self.wiki)
+        self.assertTrue(state.is_file())
+        self.assertFalse(state.with_name(state.name + ".tmp").exists())
+        self.assertIsNotNone(finalize.read_state(state))
+
+
 class TestFrontmatter(TempWiki):
     def test_missing_frontmatter_is_backfilled_and_flagged(self):
         p = self.write("quickstart.md", "# My Repo\n\nA thing that does stuff.\n")
