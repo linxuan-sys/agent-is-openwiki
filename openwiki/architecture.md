@@ -3,7 +3,7 @@ type: 架构总览
 title: 架构 —— 一次运行如何执行
 description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: group/free, at: 2026-12-13T09:49:44Z }
+generated: { by: group/free, at: 2026-12-13T10:12:10Z }
 ---
 
 # 架构 —— 一次运行如何执行
@@ -173,13 +173,14 @@ python3 <Step 2 的路径> openwiki --actor <你正在运行所用的模型>
 先跑 Step 2）provenance 整段跳过并打印 `provenance skipped — no snapshot state`，一个
 front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at`
 刷成当前运行的时间（`TestIdempotence.test_bare_finalize_without_snapshot_keeps_stamps_and_bodies`
-等三个用例钉住）。它按契约幂等 —— 每次运行都先 `--snapshot`、且不改变任何页面正文的
+等三个用例钉住）。顺序同样是契约：`--snapshot` 必须在正文编辑之前跑 —— 基线取的是快照那一刻
+的正文，更早的改动会被当成没变，那几页的戳不前进。它按契约幂等 —— 每次运行都先 `--snapshot`、且不改变任何页面正文的
 运行让每个 wiki 文件字节级不变 —— 否则一次空转的 `update` 会搅动文件并击穿下文描述的门。
 
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.23
+openwiki-finalize: version 0.9.24
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、

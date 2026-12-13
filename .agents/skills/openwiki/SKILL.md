@@ -314,7 +314,7 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
 
 它重生成每个目录 `index.md`（根带 `okf_version: "0.2"`），标注坏内部链接，对每个 ```mermaid 围栏做结构 lint（失败围栏变 ```text 加修复注释），把 Claim 证据与 Step 2 源哈希对账（过期 Claims 得修复注释加 `.openwiki-claims.db` 里 `status: stale`；复核后未变的证据恢复 `current`），然后对账生成出处：本次正文变了的页盖 `generated: { by: <actor>, at: <now> }` 并丢掉遗留 `timestamp`；未变的页保留（或恢复）先前盖章。它删除 `.openwiki-run.json`，总是 exit 0，绝不删内容。
 
-**没有基线就不盖戳。** `.openwiki-run.json` 缺失时（例如只跑了收尾而没先跑 Step 2），provenance 整段跳过并打印 `openwiki-finalize: provenance skipped — no snapshot state`，一个 front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at` 刷成当前时间。
+**没有基线就不盖戳。** `.openwiki-run.json` 缺失时（例如只跑了收尾而没先跑 Step 2），provenance 整段跳过并打印 `openwiki-finalize: provenance skipped — no snapshot state`，一个 front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at` 刷成当前时间。顺序也是契约的一部分：`--snapshot` 必须在正文编辑**之前**跑，基线取的是快照那一刻的正文，之前就已存在的改动会被当成没变，那几页的戳不会前进。
 
 在 wiki 工作之后跑它。它幂等：每次运行都先 `--snapshot`、且正文未变的运行让每个 wiki 文件字节不变（只有 `.last-update.json` 在 Step 4 刷新，by design）。
 
