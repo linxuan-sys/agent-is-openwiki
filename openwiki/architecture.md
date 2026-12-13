@@ -3,7 +3,7 @@ type: 架构总览
 title: 架构 —— 一次运行如何执行
 description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: group/free, at: 2026-12-13T12:46:09Z }
+generated: { by: group/free, at: 2026-12-13T12:58:43Z }
 ---
 
 # 架构 —— 一次运行如何执行
@@ -196,7 +196,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.32
+openwiki-finalize: version 0.9.33
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
@@ -255,22 +255,24 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
 
   唯一有意为之的例外是导航（OW-9）。不在层内写入是不变量；让层*不可达*则是该不变量的
   副作用。一个跨运行累积而没有任何东西链接到它的知识库，是一个没人读的知识库，所以
-  `render_index` 恰好发出一条固定的 `- [Experience](experience/index.md)` 条目 —— 仅限
-  根索引，且仅当该 `index.md` 存在且目录里有真实页面时。两个条件都承重：`pass_links`
-  紧跟在 `pass_indexes` 之后运行，因此链接到缺失的目标会在同一次运行中把根索引标注为
-  断链；而只有索引的空壳会宣传一个背后空无一物的层。*嵌套的* `experience/` 正是排除
-  机制要抓的事故，保持不被链接 —— `report_excluded_dirs` 会转而对它告警。
+  `render_index` 恰好发出固定的导航条目 —— 仅限根索引，且仅当目标真的存在：
+  `- [Experience](experience/index.md)` 要求该 `index.md` 在且目录里有真实页面；
+  `- [术语表](glossary.md)` 要求这个被排除的文件在；`decisions/` 则要求人手写的
+  `decisions/index.md` 在。条件都承重：`pass_links` 紧跟在 `pass_indexes` 之后运行，
+  因此链接到缺失的目标会在同一次运行中把根索引标注为断链；而只有索引的空壳会宣传一个
+  背后空无一物的层。*嵌套的* `experience/` 正是排除机制要抓的事故，保持不被链接 ——
+  `report_excluded_dirs` 会转而对它告警。
 
 ## 可写范围（硬约束）
 
-技能顶部有一节优先级最高的硬约束，任何阶段、宿主或追加指令都不能放宽：一次运行只写
+`SKILL.md` 开头紧跟语言那句写死了这条，一次运行只写
 `openwiki/` 下由本次运行生成或更新的页面与 `index.md`、`openwiki/.last-update.json`，以及
 仓库根的 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`。源码、测试、
 构建与包配置、`README`、`AGENTS.md` / `CLAUDE.md`、`.gitignore`、`.openwikiignore`、CI 与
 钩子配置、以及 `openwiki/glossary.md` 与 `openwiki/decisions/` 全部只读；暂存、提交、推送、
 建分支、删除文件同样禁止，唯一例外是工作目录不是 git 仓库时跑一次 `git init -q`。
 
-理由不是礼貌，是可验证性：wiki 的证据链要求"页面说的每件事都能在只读的源码里指出来"，一旦
+这条只在开头写一遍，别处不重复：重复的禁令会让后来改技能的人不知道该改哪一处。理由不是礼貌，是可验证性：wiki 的证据链要求"页面说的每件事都能在只读的源码里指出来"，一旦
 运行顺手改了代码，同一份证据既是被描述的对象又是被修改的对象，幂等与 claims 对账都失去意义；
 而提交权属于用户，脚本与技能都不越界。要把文档写对却需要改代码时，运行停下报告缺什么，而不是
 先改了再说。

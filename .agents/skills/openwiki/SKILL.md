@@ -6,6 +6,8 @@ license: MIT
 
 **语言优先：每一页、每条总结、每条消息都用用户的日常语言写——即他们与你对话所用的语言。这是默认值；绝不能因为代码是英文就退回英文。只有用户明确提出的语言请求才能覆盖它。**
 
+**绝对不要动代码文件：只能修改或替换 `openwiki/` 目录里自己生成的页面，加上三个根状态文件 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`；源码、测试、配置、`README`、`AGENTS.md`、以及 `glossary.md` 与 `decisions/` 一律只读。**
+
 # openwiki — 文档 wiki 智能体
 
 openwiki 文档 wiki 技能，面向 shell 型智能体宿主——**Codex**、**opencode**、**Claude Code**、**Pi** 都加载本文件。独立维护的个人项目。你就是那个智能体；本仓库就是目标。先判定模式、收集 git 证据，再按下面的系统提示行动。唯一运行时依赖是 `python3`（标准库，含 `sqlite3`）；其余全靠宿主自己的工具。
@@ -54,7 +56,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 - `status --short` 在去掉路径为 `openwiki/.last-update.json`、位于 `openwiki/experience/` 或 `openwiki/decisions/` 下、就是 `openwiki/glossary.md`、或仓库根状态文件 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db` 的行后为空（**[adapted]** —— experience 子树由 observe 模式积累，glossary.md 与 decisions/ 由 `openwiki-terms` 技能或人手写，都不是从仓库证据推导的，所以它们的未提交改动不构成跑模型的理由；三个根状态文件由 finalize 与规划器自己读写，仓库若没把它们写进 `.gitignore` 就会长期未跟踪，不豁免则空转检查永远不触发；参考实现没有这些，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
 - HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下或属于上一条的豁免路径（仓库根三个状态文件；`.gitignore` 没列它们的仓库会把它们提交进来，那样首次提交后的下一次运行会被冤枉成“有变更”）。
 
-若跳过：刷新运行时间戳，让新鲜度检查反映真实的最后一次运行（参考实现行为 —— 空转更新也算 OpenWiki 跑过），报告"wiki already current — no repository changes since `<gitHead>`"，然后停。刷新用：
+若跳过：删掉上次中断留下的 `.openwiki-plan.json`（留着会让后来的运行以为有半截计划要接着做），刷新运行时间戳，让新鲜度检查反映真实的最后一次运行（参考实现行为 —— 空转更新也算 OpenWiki 跑过），报告"wiki already current — no repository changes since `<gitHead>`"，然后停。刷新用：
 
 ```bash
 python3 - <<'PY'
@@ -311,7 +313,7 @@ Use it to produce a compact task-routing map and link to the major domains.`
 手写区纪律：
 
 - `openwiki/glossary.md` 与 `openwiki/decisions/` 是手写内容（`openwiki-terms` 技能或人手写）：永不放进 Phase 1 计划，永不重写、补 front matter 或删除，不参与链接校验与 claims 对账。收尾脚本已把它们排除在所有扫描之外，所以你在计划里看到它们就是错的。
-- 手写区不会出现在任何自动生成的索引里，所以唯一能让人点到它们的路径是正文里的相对链接：写涉及这两个区的页面时，链接 `glossary.md`（仅当该文件存在，否则会被标注成断链）与 `decisions/` 里已存在的 ADR。不要为它们建索引条目。
+- 可达性由两处固定入口承担，不要另建索引条目：根索引在 `glossary.md` 存在时固定链它，`decisions/` 在 `decisions/index.md` 存在时固定链那个目录。写涉及这两个区的页面时，正文里用相对链接指过去（仅当目标存在，否则会被标注成断链）。
 
 安全与隐私规则：
 
@@ -334,7 +336,7 @@ Front matter 要求（OKF）：
 参考实现在 harness 代码里做这些（`src/agent/wiki-finalizer.ts`、`src/okf/generated-provenance.ts`、`src/okf/frontmatter.ts`、`src/okf/index-sync.ts`、`src/agent/wiki-link-validator.ts`、mermaid 围栏校验器、Claims 对账存储）。这里是一个脚本的 finalize 模式——用 Step 2 的路径：
 
 ```bash
-python3 <the Step 2 path> openwiki --actor <the model you are running as>
+python3 <the Step 2 path> openwiki --actor "<the model you are running as>"
 ```
 
 它重生成每个目录 `index.md`（根带 `okf_version: "0.2"`），标注坏内部链接，对每个 ```mermaid 围栏做结构 lint（失败围栏变```text 加修复注释），把 Claim 证据与 Step 2 源哈希对账（过期 Claims 得修复注释加 `.openwiki-claims.db` 里 `status: stale`；复核后未变的证据恢复 `current`），然后对账生成出处：本次正文变了的页盖 `generated: { by: <actor>, at: <now> }` 并丢掉遗留

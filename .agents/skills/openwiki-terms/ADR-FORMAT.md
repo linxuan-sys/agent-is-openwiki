@@ -20,6 +20,8 @@ ADR 存放在 `openwiki/decisions/`，按顺序编号：`0001-slug.md`、`0002-s
 
 - **Considered Options（考虑过的方案）**：只有当被否决的备选方案值得记住时才写
 - **Consequences（后果）**：只有当存在非显然的下游影响需要指出时才写
+- **相关页面（Related）**：当这条决策对应 wiki 里已有的系统或工作流页时，用相对链接指回去
+  （如 `[architecture.md](../architecture.md)`），让从代码文档走过来的人能找到"为什么" 
 
 ## 决策变化时
 

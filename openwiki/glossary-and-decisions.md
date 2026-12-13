@@ -3,7 +3,7 @@ type: 子系统概念
 title: 术语表与决策记录 —— 两个手写区
 description: openwiki/glossary.md 与 openwiki/decisions/ 是仓库里唯一不由源码派生的内容：一个词指什么、当初为什么这么选。本页说明它们的格式、openwiki-terms 技能如何维护它们，以及 finalizer、planner 与 Step 0 如何一致地把它们当空气。
 tags: [openwiki-cc, openwiki-terms, glossary, adr, hand-written]
-generated: { by: group/free, at: 2026-12-13T12:44:14Z }
+generated: { by: group/free, at: 2026-12-13T13:02:01Z }
 ---
 
 # 术语表与决策记录 —— 两个手写区
@@ -102,12 +102,14 @@ openwiki 技能 (update) ──► 概念页 / quickstart / index.md
    `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db` —— 它们的未提交改动
    不构成跑模型的理由，也不该让规划者以为要去动它们。
 
-与[经验层](experience-layer.md)相比，这里少一道自动导航：`render_index` 只给
-`experience/index.md` 发那一条根索引条目，而术语表与决策记录**没有任何索引条目** —— 给它们
-发条目只会把"手写区"重新变成"文档页"。可达性因此落在正文上：`openwiki` 技能要求写涉及手写区
-的页面时用相对链接指向 `glossary.md`（仅当文件存在，否则会被标注成断链），术语表页尾则留一节
-「决策记录」列出已有 ADR 的相对链接。手写区自己被排除在链接校验之外，所以这些链接不会反过来
-把生成流程拖进来。
+导航与[经验层](experience-layer.md)同一套路子：`render_index` 在根索引发固定条目，但只
+指向真实存在的目标 —— `glossary.md` 在时链它，`decisions/index.md` 在时链 `decisions/`。
+它们不进页面清单、不盖戳、不被链接校验，条目只是入口，不改变"手写区不是文档页"这个定位。
+
+`decisions/index.md` 由 `openwiki-terms` 技能手写维护：每加一条 ADR 就追加一行链接，否则
+整个 `decisions/` 目录没有入口。当前的两个入口是[术语表](glossary.md)与
+[决策记录](decisions/index.md)。术语表不需要自己造链接，根索引那条就够；页面正文里提到这两个
+区时仍用相对链接指过去，形成从代码文档到决策的双向路径（ADR 的「相关页面」小节负责反向）。
 
 ## 边界
 

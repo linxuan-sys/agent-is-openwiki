@@ -44,7 +44,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.32"
+VERSION = "0.9.33"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -453,13 +453,16 @@ def render_index(directory, wiki):
                 continue
             if _has_real_markdown(child, wiki):
                 entries.append(_dir_entry(child))
-        # The excluded page earns no index entry on purpose, unlike an excluded
-        # directory: it is a single authored file, the session notice names its
-        # path, and the view graph reads the disk, so it stays reachable without
-        # a generated link -- and a generated link is exactly what must never
-        # point at content no pass validates.
+        # An excluded page earns no index entry on purpose: a generated link is
+        # exactly what must never point at content no pass validates. The one
+        # exception is the root glossary, which is the authored area's only
+        # entry point -- nothing else in the wiki links it, and a reference
+        # nobody can reach is a reference nobody reads. It is a fixed entry for
+        # an existing file, so pass_links (which runs right after this pass)
+        # never sees a missing target.
         elif child.suffix == ".md" and child.name not in RESERVED \
-                and not _excluded_page(child, wiki):
+                and (not _excluded_page(child, wiki)
+                     or (is_root and child.name in EXCLUDED_FILES)):
             entries.append((_encode_href(child.name), index_label(child)))
 
     title = "OpenWiki" if is_root else directory.name.replace("-", " ").title()

@@ -443,13 +443,26 @@ class TestAuthoredArea(TempWiki):
         finalize.pass_indexes(self.wiki)
         self.assertFalse((self.wiki / "decisions" / "index.md").exists())
 
-    def test_root_index_lists_neither_the_glossary_nor_decisions(self):
+    def test_root_index_links_the_glossary(self):
+        """The glossary is the authored area's only entry point: nothing else
+        links it, so the root index owes it exactly one fixed entry. It is not
+        indexed as a page -- it stays out of pass_frontmatter and provenance."""
         self.seed()
         finalize.pass_indexes(self.wiki)
         root = (self.wiki / "index.md").read_text(encoding="utf-8")
         self.assertIn("quickstart.md", root)
-        self.assertNotIn("glossary.md", root)
-        self.assertNotIn("decisions", root)
+        self.assertIn("](glossary.md)", root)
+
+    def test_root_index_links_decisions_once_its_index_exists(self):
+        """decisions/ stays unreachable until the terms skill authors its
+        index.md; the excluded-directory rule then gives the root one entry."""
+        self.seed()
+        finalize.pass_indexes(self.wiki)
+        self.assertNotIn("decisions", (self.wiki / "index.md").read_text(encoding="utf-8"))
+        (self.wiki / "decisions" / "index.md").write_text("# Decisions\n\n- 0001\n", encoding="utf-8")
+        finalize.pass_indexes(self.wiki)
+        root = (self.wiki / "index.md").read_text(encoding="utf-8")
+        self.assertIn("decisions/index.md", root)
 
     def test_provenance_pass_stamps_neither(self):
         glossary, decision = self.seed()
