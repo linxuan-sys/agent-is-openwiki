@@ -648,29 +648,17 @@ def pass_links(wiki):
 
         found_problem = False
         out_lines = []
-        fence_char = None  # Track which fence character (` or ~) opened current fence
 
         # split("\n"), not splitlines(): split is lossless on trailing
         # newlines, so an untouched file round-trips byte-identically.
         body_lines = body.split("\n")
-        for line in body_lines:
-            # Track fence state: only match fences at line start (possibly after indent)
-            stripped = line.lstrip()
-            if stripped.startswith("```") or stripped.startswith("~~~"):
-                # Determine which fence character this line has
-                fence_type = "```" if stripped.startswith("```") else "~~~"
-                if fence_char is None:
-                    # Opening a new fence
-                    fence_char = fence_type[0]
-                elif fence_type[0] == fence_char:
-                    # Closing the current fence (must match opening character)
-                    fence_char = None
-
+        fenced = _fenced_lines(body_lines)
+        for i, line in enumerate(body_lines):
             out_lines.append(line)
             problems = []
 
-            # Only process links outside of fenced code blocks
-            if fence_char is None:
+            # Only process links outside of fenced code blocks.
+            if i not in fenced:
                 for match in LINK_RE.finditer(line):
                     href = match.group("href")
                     if not _is_internal(href):
