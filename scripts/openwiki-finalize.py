@@ -608,25 +608,9 @@ def _drop_marker_lines(lines, marker_res):
     rule as the link-scanning pass below (a fence closes only with the
     character that opened it).
     """
-    fence_char = None
-    kept = []
-    for line in lines:
-        stripped = line.lstrip()
-        is_fence_delim = stripped.startswith("```") or stripped.startswith("~~~")
-
-        if fence_char is None and any(rx.match(line) for rx in marker_res):
-            continue
-
-        kept.append(line)
-
-        if is_fence_delim:
-            fence_type = "```" if stripped.startswith("```") else "~~~"
-            if fence_char is None:
-                fence_char = fence_type[0]
-            elif fence_type[0] == fence_char:
-                fence_char = None
-
-    return kept
+    fenced = _fenced_lines(lines)
+    return [line for i, line in enumerate(lines)
+            if i in fenced or not any(rx.match(line) for rx in marker_res)]
 
 
 def strip_markers_from_body(body):
@@ -843,6 +827,14 @@ def _fence_spans(lines):
     if fence_char is not None:
         spans.append((start, len(lines), info, indent))
     return spans
+
+
+def _fenced_lines(lines):
+    """Line indexes belonging to a fenced block, delimiters included."""
+    out = set()
+    for start, close, _info, _indent in _fence_spans(lines):
+        out.update(range(start, min(close + 1, len(lines))))
+    return out
 
 
 def _brackets_balanced(line):
