@@ -191,7 +191,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.31
+openwiki-finalize: version 0.9.32
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
