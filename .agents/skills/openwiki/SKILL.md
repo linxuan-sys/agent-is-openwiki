@@ -50,7 +50,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 ```
 
 **全部**满足时跳过模型工作：
-- `status --short` 在去掉路径为 `openwiki/.last-update.json` 或位于 `openwiki/experience/` 下的行后为空（**[adapted]** —— 该子树由 observe 模式积累，不是从仓库证据推导的，所以未提交的观察不构成跑模型的理由；参考实现没有这个子树，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
+- `status --short` 在去掉路径为 `openwiki/.last-update.json`、位于 `openwiki/experience/` 或 `openwiki/decisions/` 下、或就是 `openwiki/glossary.md` 的行后为空（**[adapted]** —— experience 子树由 observe 模式积累，glossary.md 与 decisions/ 由 `openwiki-terms` 技能或人手写，都不是从仓库证据推导的，所以它们的未提交改动不构成跑模型的理由；参考实现没有这些，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
 - HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下。
 
 若跳过：刷新运行时间戳，让新鲜度检查反映真实的最后一次运行（参考实现行为 —— 空转更新也算 OpenWiki 跑过），报告"wiki already current — no repository changes since `<gitHead>`"，然后停。刷新用：
@@ -84,7 +84,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # update with a gitHead only
 
 若工作目录不是 git 仓库，用 `git init -q` 建一个，别的什么都不做：绝不暂存、绝不提交——暂存和提交属于用户，与参考实现完全一致。首跑因此不记 `gitHead`（未出生的 HEAD）；用户自己提交后的下一次运行建立基线，增量更新从那时起生效。绝不退回时间戳猜测。若 `git` 二进制本身不可用，停下告诉用户，而不是在没有基线的情况下写 wiki。
 
-把 assembled 输出保留为 Step 3 规划者引用的 **Git 变更摘要**。
+把 assembled 输出保留为 Step 3 规划者引用的 **Git 变更摘要**。组装时先删掉这四类路径：`openwiki/.last-update.json`（每次运行都会改写的元数据）、`openwiki/glossary.md`、`openwiki/decisions/` 下、`openwiki/experience/` 下——它们都不是待生成的文档，留在摘要里只会让规划者误以为要去动它们。
 
 **[adapted] 输出语言解析**（参考实现 `--language` / `OPENWIKI_LANGUAGE`）：`{LANGUAGE}` = 用户为本次运行明确请求的语言，否则用户对话所用的语言（他们的日常语言——默认值），否则 `openwiki/.last-update.json` 的 `language` 字段，否则 `en`。任何合法 BCP-47 标签都行（`zh`、`ja`、`pt-BR`…）。解析值在 Step 4 写回 `.last-update.json`，供后续运行继承。
 
@@ -286,6 +286,9 @@ Use it to produce a compact task-routing map and link to the major domains.`
 
 索引纪律：
 - 目录 index.md 文件在运行后确定性生成。不要自己创建或编辑它们。
+
+手写区纪律：
+- `openwiki/glossary.md` 与 `openwiki/decisions/` 是手写内容（`openwiki-terms` 技能或人手写）：永不放进 Phase 1 计划，永不重写、补 front matter 或删除，不参与链接校验与 claims 对账。收尾脚本已把它们排除在所有扫描之外，所以你在计划里看到它们就是错的。
 
 安全与隐私规则：
 - 不要读或文档化秘密值、凭据、私钥、token、.env 文件或其他敏感材料。.env.example 等样例配置文件仅当含占位符而非活秘密时可读。

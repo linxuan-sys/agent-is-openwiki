@@ -1,9 +1,9 @@
 ---
 type: 子系统概念
 title: wiki CLI —— 安装、符号链接与会话通知
-description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
+description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的双技能符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: group/free, at: 2026-12-11T21:06:05Z }
+generated: { by: group/free, at: 2026-12-13T09:49:44Z }
 ---
 
 # wiki CLI —— 安装、符号链接与会话通知
@@ -12,7 +12,7 @@ generated: { by: group/free, at: 2026-12-11T21:06:05Z }
 
 ```
 wiki view [wiki-dir] [--port N] [--no-open]   preview any markdown directory in the browser
-wiki install [claude|pi|codex|opencode|other]   symlink the skill + route a session-start wiki notice
+wiki install [claude|pi|codex|opencode|other]   symlink both skills + route a session-start wiki notice
 wiki uninstall [claude|pi|codex|opencode|other] remove those symlinks and hooks
 ```
 
@@ -24,17 +24,18 @@ scripts/install.cjs:50-57);已不再有
 
 ## install 实际做了什么
 
-`wiki install` 永不复制文件,而是把包内技能目录(`SKILL_SRC =
-<package>/.agents/skills/openwiki`)符号链接进**目标宿主私有的技能目录**(`SKILL_DIRS`,
-scripts/install.cjs:59-69);四个真实宿主各装一个会话开始通知:
+`wiki install` 永不复制文件,而是把包内**两个**技能目录(`SKILLS` =
+`openwiki` 与 `openwiki-terms`,scripts/install.cjs:11-14)各建一条符号链接,链进**目标宿主
+私有的技能目录**(`SKILL_DIRS`、`targets()`,scripts/install.cjs:59-73);四个真实宿主各装
+一个会话开始通知:
 
-| target | 技能目录 | 通知 |
+| target | 技能目录(两个) | 通知 |
 |---|---|---|
-| `claude` | `~/.claude/skills/openwiki` | `~/.claude/settings.json` 的 `SessionStart` hook(`installCcHook`,scripts/install.cjs:129-152) |
-| `pi` | `~/.pi/agent/skills/openwiki` | 扩展 `~/.pi/agent/extensions/openwiki-wiki-context.ts`(`installPiHook`,scripts/install.cjs:172-207) |
-| `codex` | `~/.codex/skills/openwiki` | `~/.codex/hooks/openwiki-wiki.json`(`installCodexHook`,scripts/install.cjs:195-208) |
-| `opencode` | `~/.config/opencode/skills/openwiki` | 插件 `~/.config/opencode/plugins/openwiki-wiki-context.ts`(`installOpencodeHook`,scripts/install.cjs:255-292) |
-| `other`(默认) | `~/.agents/skills/openwiki`(共享目录,仅 `other` target 使用) | 无 |
+| `claude` | `~/.claude/skills/openwiki` 与 `~/.claude/skills/openwiki-terms` | `~/.claude/settings.json` 的 `SessionStart` hook(`installCcHook`,scripts/install.cjs:134-153) |
+| `pi` | `~/.pi/agent/skills/openwiki` 与 `~/.pi/agent/skills/openwiki-terms` | 扩展 `~/.pi/agent/extensions/openwiki-wiki-context.ts`(`installPiHook`,scripts/install.cjs:177-194) |
+| `codex` | `~/.codex/skills/openwiki` 与 `~/.codex/skills/openwiki-terms` | `~/.codex/hooks/openwiki-wiki.json`(`installCodexHook`,scripts/install.cjs:214-233) |
+| `opencode` | `~/.config/opencode/skills/openwiki` 与 `~/.config/opencode/skills/openwiki-terms` | 插件 `~/.config/opencode/plugins/openwiki-wiki-context.ts`(`installOpencodeHook`,scripts/install.cjs:265-286) |
+| `other`(默认) | `~/.agents/skills/openwiki` 与 `~/.agents/skills/openwiki-terms`(共享目录,仅 `other` target 使用) | 无 |
 
 符号链接这一选择是承重设计:因为链接指向安装好的 npm 包内部,**`npm update -g`
 一次性刷新所有宿主** —— 不存在逐宿主变旧的副本,Step 3b finalizer 探针(见
@@ -42,8 +43,11 @@ scripts/install.cjs:59-69);四个真实宿主各装一个会话开始通知:
 
 ### 原子链接
 
-`install()`(`scripts/install.cjs:302-308`)先链接一个**临时名,再 rename 覆盖目标位置**,
-宿主因此永远不会观察到技能目录短暂缺失的窗口:
+`install()`(`scripts/install.cjs:299-330`)先把两个目标各校验一遍 —— 任一位置已存在且
+**不是本包的符号链接**就是硬错误("remove it first"),而且此时**一条链接都不会建**:
+校验循环跑在任何 `mkdirSync`/`symlinkSync` 之前,所以第二个技能冲突不会把第一个留成
+半装状态。校验通过后才逐个链接:先链接一个**临时名,再 rename 覆盖目标位置**,宿主因此
+永远不会观察到技能目录短暂缺失的窗口:
 
 ```js
 const tmp = `${link}.tmp-${process.pid}`;
@@ -52,8 +56,7 @@ fs.renameSync(tmp, link);
 ```
 
 在 Windows 上符号链接是 junction,而 Windows 无法 rename 覆盖已存在的 junction,
-于是回退为显式删除再重建链接。目标位置已存在且**不是本包的符号链接**时是硬错误
-("remove it first"),而不是静默覆盖。
+于是回退为显式删除再重建链接。
 
 ### 所有权
 
@@ -77,9 +80,17 @@ fs.renameSync(tmp, link);
 导出 `wikiNotice(cwd)`,它只在 `<cwd>/openwiki` 存在且含至少一个 `.md` 文件时返回
 通知字符串,否则返回 `null`。没有 wiki,就没有噪音。
 
+通知本身就是一段读取指令,不是一次运行。它先让 agent 读
+`<wiki>/quickstart.md` 并顺着链接往下看,并声明架构与依赖类问题以该 wiki 为准、不要从源码
+重新推导;只有当用户**明确要求**生成、刷新、记录 wiki 或明确要求改某一页时,才让它加载
+`openwiki` 技能并写 `openwiki/` 下的文件 —— 没有明确要求就不动。最后一行把
+`glossary.md` 与 `decisions/` 指给 `openwiki-terms` 技能,与 finalizer 的非证据区排除
+(见 [architecture.md](architecture.md))同口径。
+
 通知函数以**源码内联**进所有生成的宿主工件:`NOTICE_FN = wikiNotice.toString()`
 (scripts/install.cjs:18),工件因此不嵌入本包安装路径,可跨机器、跨 OS、跨包移动存活
-(设计意图见 scripts/install.cjs:14-17 的注释)。commit 8be210d 起,生成工件还自带
+(设计意图见 scripts/install.cjs:14-17 的注释)。这也意味着工件里的文案是一份**安装时的
+快照**:改了 `wikiNotice()` 要重跑一次 `wiki install <host>` 才会落到已安装的宿主里。commit 8be210d 起,生成工件还自带
 fs/path 的 import/require——内联函数丢掉了模块级 require,而 `wikiNotice` 需要它们
 (`HOOK_INLINE` 首行,scripts/install.cjs:20-28;pi 扩展头部 scripts/install.cjs:174-177;
 opencode 插件头部 scripts/install.cjs:262-263)。
@@ -139,9 +150,10 @@ await ctx.session.hook("context", async (event: any) => {
 
 ## 包布局
 
-[`package.json`](../package.json) 恰好发布:技能目录(`.agents/skills/openwiki`)、
-`scripts/bin.cjs`、`scripts/install.cjs`、`scripts/hooks`、`scripts/openwiki-finalize.py`、
-`view/dist`、`docs`、`README.md`、`LICENSE`。Node `>=18`,无运行时依赖;
+[`package.json`](../package.json) 恰好发布:两个技能目录(`.agents/skills/openwiki` 与
+`.agents/skills/openwiki-terms`)、`scripts/bin.cjs`、`scripts/install.cjs`、
+`scripts/hooks`、`scripts/openwiki-finalize.py`、`view/dist`、`docs`、`README.md`、
+`LICENSE`。Node `>=18`,无运行时依赖;
 devDependencies 为 `typescript` 与 `@types/node`,均不随包发布,`npm run build`
 (`prepublishOnly`)用前者编译 [view/](view-preview.md)。
 

@@ -8,8 +8,10 @@ const path = require("node:path");
 const os = require("node:os");
 
 const ROOT = path.resolve(__dirname, "..");
-const SKILL_SRC = path.join(ROOT, ".agents", "skills", "openwiki");
-const LINK_NAME = "openwiki";
+const SKILLS = ["openwiki", "openwiki-terms"].map((name) => ({
+  name,
+  src: path.join(ROOT, ".agents", "skills", name),
+}));
 const { wikiNotice } = require("./hooks/wiki-context.cjs");
 
 // Generated host artifacts must not embed this package's install path: machines
@@ -32,11 +34,11 @@ function usage() {
   wiki install [claude|pi|codex|opencode|other]
   wiki uninstall [claude|pi|codex|opencode|other]
 
-  claude    ~/.claude/skills/openwiki        (symlink) + SessionStart hook
-  pi        ~/.pi/agent/skills/openwiki      (symlink) + session context extension
-  codex     ~/.codex/skills/openwiki         (symlink) + SessionStart hook (hooks.json)
-  opencode  ~/.config/opencode/skills/openwiki (symlink) + context plugin
-  other     ~/.agents/skills/openwiki        (symlink only, the shared cross-agent dir)
+  claude    ~/.claude/skills/{openwiki,openwiki-terms}        (symlink) + SessionStart hook
+  pi        ~/.pi/agent/skills/{openwiki,openwiki-terms}      (symlink) + session context extension
+  codex     ~/.codex/skills/{openwiki,openwiki-terms}         (symlink) + SessionStart hook (hooks.json)
+  opencode  ~/.config/opencode/skills/{openwiki,openwiki-terms} (symlink) + context plugin
+  other     ~/.agents/skills/{openwiki,openwiki-terms}        (symlink only, the shared cross-agent dir)
 
   Each host target uses that host's PRIVATE skill dir. Only "other" writes the
   shared ~/.agents/skills dir. Default target: other.
@@ -65,10 +67,13 @@ const SKILL_DIRS = {
 };
 
 function targets(opts) {
-  return [path.join(os.homedir(), ...SKILL_DIRS[opts.target], LINK_NAME)];
+  return SKILLS.map((skill) => ({
+    ...skill,
+    link: path.join(os.homedir(), ...SKILL_DIRS[opts.target], skill.name),
+  }));
 }
 
-function ours(link) {
+function ours(link, src) {
   let st;
   try {
     st = fs.lstatSync(link);
@@ -77,12 +82,12 @@ function ours(link) {
   }
   if (!st.isSymbolicLink()) return false;
   try {
-    return fs.realpathSync(link) === fs.realpathSync(SKILL_SRC);
+    return fs.realpathSync(link) === fs.realpathSync(src);
   } catch {
     // Dangling or unreadable target: realpath throws, but the raw link text
     // still tells us whether this package created it.
     try {
-      return path.resolve(path.dirname(link), fs.readlinkSync(link)) === SKILL_SRC;
+      return path.resolve(path.dirname(link), fs.readlinkSync(link)) === src;
     } catch {
       return false;
     }
@@ -292,37 +297,42 @@ function uninstallOpencodeHook() {
 }
 
 function install(opts) {
-  for (const link of targets(opts)) {
-    if (fs.lstatSync(link, { throwIfNoEntry: false }) && !ours(link)) {
+  const links = targets(opts);
+  // Validate every target before creating any: a conflicting second skill must
+  // not leave the first one linked and the hooks uninstalled.
+  for (const { src, link } of links) {
+    if (fs.lstatSync(link, { throwIfNoEntry: false }) && !ours(link, src)) {
       throw new Error(`${link} already exists and is not this package's symlink; remove it first`);
     }
+  }
+  for (const { src, link } of links) {
     fs.mkdirSync(path.dirname(link), { recursive: true });
     const type = process.platform === "win32" ? "junction" : "dir";
     // Link a temp name first, then rename over the destination: the host never
     // observes a window where the skill dir is missing.
     const tmp = `${link}.tmp-${process.pid}`;
     try {
-      fs.symlinkSync(SKILL_SRC, tmp, type);
+      fs.symlinkSync(src, tmp, type);
       fs.renameSync(tmp, link);
     } catch (err) {
       fs.rmSync(tmp, { force: true });
       if (process.platform !== "win32") throw err;
       // Windows cannot rename over an existing junction; replace explicitly.
       fs.rmSync(link, { force: true });
-      fs.symlinkSync(SKILL_SRC, link, type);
+      fs.symlinkSync(src, link, type);
     }
-    console.log(`linked: ${link} -> ${SKILL_SRC}`);
+    console.log(`linked: ${link} -> ${src}`);
   }
   if (opts.target === "claude") installCcHook();
   if (opts.target === "pi") installPiHook();
   if (opts.target === "codex") installCodexHook();
   if (opts.target === "opencode") installOpencodeHook();
-  console.log("Done. Reload your host so it discovers the skill.");
+  console.log("Done. Reload your host so it discovers the skills.");
 }
 
 function uninstall(opts) {
-  for (const link of targets(opts)) {
-    if (!ours(link)) {
+  for (const { src, link } of targets(opts)) {
+    if (!ours(link, src)) {
       console.log(`skipped (not ours): ${link}`);
       continue;
     }

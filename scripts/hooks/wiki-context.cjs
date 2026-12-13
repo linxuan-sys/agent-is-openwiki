@@ -14,10 +14,12 @@ function wikiNotice(cwd) {
   }
   if (!entries.some((e) => e.endsWith(".md"))) return null;
   return (
-    `OpenWiki wiki at ${wiki}. Load the openwiki skill first, then start from ` +
-    `${wiki}/quickstart.md and follow its links. Consult the wiki for architecture ` +
-    "and dependency questions instead of re-deriving from source; record durable " +
-    "decisions through the skill's update flow. Do not preload the whole wiki."
+    `OpenWiki wiki 位于 ${wiki}。回答本仓库相关问题时，先读 ` +
+    `${wiki}/quickstart.md 并顺着它的链接往下看，架构与依赖类问题以它为准，` +
+    "不要从源码重新推导，也不要预加载整个 wiki。只有用户明确要求生成、刷新或记录 wiki，" +
+    `或明确要求改某一页时，才加载 openwiki 技能并修改 ${wiki} 下的文件；没有明确要求就不要动它们。` +
+    `手写的术语表在 ${wiki}/glossary.md，决策记录在 ${wiki}/decisions/，` +
+    "两处都由 openwiki-terms 技能维护，改它们只走那个技能。"
   );
 }
 

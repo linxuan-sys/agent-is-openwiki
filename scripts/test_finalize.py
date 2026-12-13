@@ -399,6 +399,100 @@ class TestReportExcludedDirs(TempWiki):
         self.assertIn(str(self.wiki / "concepts" / "experience"), r.stdout)
 
 
+class TestAuthoredArea(TempWiki):
+    """openwiki/glossary.md and openwiki/decisions/ are hand-written -- by the
+    openwiki-terms skill or by a person -- and carry no repository evidence, so
+    every pass must treat them as invisible, while links *to* them still
+    resolve. EXCLUDED_FILES/EXCLUDED_DIRS are what enforce that; without them
+    pass_frontmatter would backfill the glossary, pass_provenance would stamp
+    it, and pass_indexes would both link it and write an index into decisions/.
+    """
+
+    GLOSSARY = "# \u672f\u8bed\u8868\n\n**Claims \u53f0\u8d26**\uff1a\u8bb0\u5f55\u65ad\u8a00\u7684\u51fa\u5904\u3002\n"
+    DECISION = "# \u7528 SQLite \u53f0\u8d26\n\n\u9875\u9762\u5185\u8054\u51fa\u5904\u4f1a\u5728\u91cd\u5199\u9875\u9762\u65f6\u4e22\u5931\u3002\n"
+
+    def seed(self):
+        self.write("quickstart.md", "# Quickstart\n\nStart here.\n")
+        glossary = self.write("glossary.md", self.GLOSSARY)
+        decision = self.write("decisions/0001-claims-ledger.md", self.DECISION)
+        return glossary, decision
+
+    def test_frontmatter_pass_leaves_both_byte_identical(self):
+        glossary, decision = self.seed()
+        finalize.pass_frontmatter(self.wiki)
+        self.assertEqual(glossary.read_text(encoding="utf-8"), self.GLOSSARY)
+        self.assertEqual(decision.read_text(encoding="utf-8"), self.DECISION)
+
+    def test_no_index_is_written_into_decisions(self):
+        self.seed()
+        finalize.pass_indexes(self.wiki)
+        self.assertFalse((self.wiki / "decisions" / "index.md").exists())
+
+    def test_root_index_lists_neither_the_glossary_nor_decisions(self):
+        self.seed()
+        finalize.pass_indexes(self.wiki)
+        root = (self.wiki / "index.md").read_text(encoding="utf-8")
+        self.assertIn("quickstart.md", root)
+        self.assertNotIn("glossary.md", root)
+        self.assertNotIn("decisions", root)
+
+    def test_provenance_pass_stamps_neither(self):
+        glossary, decision = self.seed()
+        finalize.write_state(self.wiki)
+        finalize.pass_provenance(
+            self.wiki, "m", "2026-09-07T12:00:00Z", finalize.state_path_for(self.wiki))
+        self.assertNotIn("generated", glossary.read_text(encoding="utf-8"))
+        self.assertNotIn("generated", decision.read_text(encoding="utf-8"))
+
+    def test_a_link_to_the_glossary_is_not_a_broken_link(self):
+        """The exclusion keeps the script from WRITING there; it must not make
+        the glossary unreachable. pass_links only requires the target to exist
+        on disk, so a prose link resolves and gets no marker."""
+        self.seed()
+        page = self.write("concepts/terms.md", "# Terms\n\nSee [glossary](../glossary.md).\n")
+        finalize.pass_links(self.wiki)
+        self.assertNotIn("broken internal link", page.read_text(encoding="utf-8"))
+
+    def test_only_the_root_glossary_is_excluded(self):
+        """The exclusion is root-only: a nested concepts/glossary.md is an
+        ordinary page and must stay in every pass, or unrelated repositories
+        would silently lose a page named like ours."""
+        self.seed()
+        nested = self.write("concepts/glossary.md", "# 领域词\n")
+        seen = {str(p.relative_to(self.wiki)) for p in finalize.markdown_files(self.wiki)}
+        self.assertIn("concepts/glossary.md", seen)
+        self.assertNotIn("glossary.md", seen)
+        finalize.pass_frontmatter(self.wiki)
+        self.assertIn("openwiki_generated", nested.read_text(encoding="utf-8"))
+
+    def test_full_run_is_idempotent_over_the_authored_area(self):
+        self.seed()
+        script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
+        before = {
+            str(f.relative_to(self.wiki)): f.read_bytes()
+            for f in self.wiki.rglob("*") if f.is_file()
+        }
+        for _ in range(2):
+            r = subprocess.run(
+                [sys.executable, str(script), str(self.wiki)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+        after = {
+            str(f.relative_to(self.wiki)): f.read_bytes()
+            for f in self.wiki.rglob("*")
+            if f.is_file() and ("glossary" in str(f) or "decisions" in str(f))
+        }
+        for rel, blob in after.items():
+            self.assertEqual(before[rel], blob, rel)
+        self.assertEqual(
+            set(after),
+            {k for k in before if "glossary" in k or "decisions" in k},
+            "a full run deleted authored content",
+        )
+        self.assertNotIn("decisions/index.md", after)
+
+
 class TestVersionBanner(TempWiki):
     """OW-9: a stale installed copy must announce itself.
 
@@ -1221,8 +1315,7 @@ class TestShippedCopy(unittest.TestCase):
         self.assertEqual(names, {"observe.md", "distill.md"})
 
 
-DOC_PAIR = (".agents/skills/openwiki/SKILL.md",
-            ".agents/skills/openwiki/skill-en.md")
+DOCS = (".agents/skills/openwiki/SKILL.md",)
 
 
 def _resolution_snippet(doc):
@@ -1279,14 +1372,14 @@ class TestFinalizerResolution(unittest.TestCase):
         return out.stdout.strip()
 
     def test_stale_candidate_is_skipped_for_a_current_one(self):
-        for doc in DOC_PAIR:
+        for doc in DOCS:
             with self.subTest(doc=doc):
                 self._plant("home/.agents/skills/openwiki/scripts/openwiki-finalize.py", self.STALE)
                 current = self._plant("repo/scripts/openwiki-finalize.py", self.CURRENT)
                 self.assertEqual(self._resolve(doc), str(current.relative_to(self.tmp / "repo")))
 
     def test_resolves_to_nothing_when_every_candidate_is_stale(self):
-        for doc in DOC_PAIR:
+        for doc in DOCS:
             with self.subTest(doc=doc):
                 self._plant("home/.agents/skills/openwiki/scripts/openwiki-finalize.py", self.STALE)
                 self._plant("repo/scripts/openwiki-finalize.py", self.STALE)
@@ -1294,7 +1387,7 @@ class TestFinalizerResolution(unittest.TestCase):
 
     def test_repo_source_wins_over_a_global_skill_install(self):
         """A checkout beats a hand-installed global copy."""
-        for doc in DOC_PAIR:
+        for doc in DOCS:
             with self.subTest(doc=doc):
                 self._plant("home/.agents/skills/openwiki/scripts/openwiki-finalize.py", self.CURRENT)
                 self._plant("repo/scripts/openwiki-finalize.py", self.CURRENT)
@@ -1308,7 +1401,7 @@ class TestFinalizerResolution(unittest.TestCase):
 
     def test_resolution_does_not_depend_on_ls_operand_ordering(self):
         """`ls` sorts operands; the eza alias many users install does not."""
-        for doc in DOC_PAIR:
+        for doc in DOCS:
             with self.subTest(doc=doc):
                 self.assertNotIn("ls ", _resolution_snippet(doc))
 
@@ -1322,7 +1415,7 @@ class TestDocClaims(unittest.TestCase):
 
     def test_no_claim_that_every_installed_copy_is_identical(self):
         """CI compares two in-repo paths at one commit, not installs on a machine."""
-        for doc in DOC_PAIR:
+        for doc in DOCS:
             with self.subTest(doc=doc):
                 text = (pathlib.Path(__file__).parent.parent / doc).read_text()
                 self.assertNotIn("Every copy is byte-identical", text)
@@ -1330,7 +1423,7 @@ class TestDocClaims(unittest.TestCase):
     def test_planner_is_told_never_to_plan_the_experience_subtree(self):
         """A planned experience page gets rewritten by a Phase 2 worker, which
         has no traces to read and replaces observations with code docs."""
-        for doc in DOC_PAIR:
+        for doc in DOCS:
             with self.subTest(doc=doc):
                 text = (pathlib.Path(__file__).parent.parent / doc).read_text()
                 phrase = ("绝不要把其下的页放进计划" if doc.endswith("SKILL.md")

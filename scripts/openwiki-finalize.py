@@ -41,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.20"
+VERSION = "0.9.21"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -51,10 +51,25 @@ FALLBACK_TYPE = "Reference"
 # repository evidence, so every markdown-finding pass has to treat it as
 # invisible: otherwise pass_frontmatter backfills it, pass_provenance stamps it,
 # and pass_indexes both overwrites its authored index and links it from the root.
+# decisions/ is the same kind of thing: ADRs are written by hand or by the
+# openwiki-terms skill, never derived from code, so nothing may regenerate them.
 # Matched by name at any depth, which is the cheap version -- a repository that
-# genuinely wants a documented concept directory called "experience" has to pick
-# another name.
-EXCLUDED_DIRS = {"experience"}
+# genuinely wants a documented concept directory called "experience" or
+# "decisions" has to pick another name.
+EXCLUDED_DIRS = {"experience", "decisions"}
+
+# Pages that live in the wiki but are not OpenWiki output: the glossary is
+# authored (openwiki-terms skill or by hand) and has no repository evidence to
+# derive from, so it stays out of every pass for the same reason as
+# EXCLUDED_DIRS. Root only -- the skill keeps exactly one, and a nested
+# concepts/glossary.md is ordinary documentation that must stay visible.
+# Links *to* it still resolve: pass_links only requires the target to exist.
+EXCLUDED_FILES = {"glossary.md"}
+
+
+def _excluded_page(path, wiki):
+    """True for an authored root-level page, which no pass may touch."""
+    return path.name in EXCLUDED_FILES and path.parent.resolve() == wiki.resolve()
 
 
 def split_frontmatter(text):
@@ -262,6 +277,7 @@ def markdown_files(wiki):
         files.extend(
             child for child in children
             if child.suffix == ".md" and child.is_file()
+            and not _excluded_page(child, wiki)
         )
     return sorted(files)
 
@@ -297,7 +313,7 @@ def _escape_label(label):
     return label.replace("[", "\\[").replace("]", "\\]")
 
 
-def _has_real_markdown(directory):
+def _has_real_markdown(directory, wiki):
     """Check if directory has any non-reserved markdown files.
 
     Never descends into a symlinked subdirectory -- see _iter_dirs -- so a
@@ -311,7 +327,8 @@ def _has_real_markdown(directory):
         except OSError:
             continue
         for child in children:
-            if child.suffix == ".md" and child.is_file() and child.name not in RESERVED:
+            if child.suffix == ".md" and child.is_file() and child.name not in RESERVED \
+                    and not _excluded_page(child, wiki):
                 return True
     return False
 
@@ -359,18 +376,24 @@ def render_index(directory, wiki):
                 # about it; linking one would legitimize the mistake.
                 if (is_root
                         and (child / "index.md").is_file()
-                        and _has_real_markdown(child)):
+                        and _has_real_markdown(child, wiki)):
                     entries.append((
                         "%s/index.md" % _encode_href(child.name),
                         child.name.replace("-", " ").title(),
                     ))
                 continue
-            if _has_real_markdown(child):
+            if _has_real_markdown(child, wiki):
                 entries.append((
                     "%s/index.md" % _encode_href(child.name),
                     child.name.replace("-", " ").title(),
                 ))
-        elif child.suffix == ".md" and child.name not in RESERVED:
+        # The excluded page earns no index entry on purpose, unlike an excluded
+        # directory: it is a single authored file, the session notice names its
+        # path, and the view graph reads the disk, so it stays reachable without
+        # a generated link -- and a generated link is exactly what must never
+        # point at content no pass validates.
+        elif child.suffix == ".md" and child.name not in RESERVED \
+                and not _excluded_page(child, wiki):
             entries.append((_encode_href(child.name), index_label(child)))
 
     is_root = directory.resolve() == wiki.resolve()
@@ -397,7 +420,7 @@ def pass_indexes(wiki):
         target = directory / "index.md"
 
         # Check if directory has real (non-reserved) markdown
-        if not _has_real_markdown(directory):
+        if not _has_real_markdown(directory, wiki):
             # If index.md exists but directory has no real pages, it's orphaned
             if target.exists():
                 orphans.append(str(target))
@@ -451,7 +474,7 @@ def report_excluded_dirs(wiki):
             if not is_real_dir:
                 continue
             if child.name in EXCLUDED_DIRS:
-                if not at_root and _has_real_markdown(child):
+                if not at_root and _has_real_markdown(child, wiki):
                     warnings.append(
                         "openwiki-finalize: excluded directory has markdown "
                         "(dropped, not regenerated): %s" % child)
