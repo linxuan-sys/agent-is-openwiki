@@ -553,24 +553,22 @@ LINK_RE = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<href>[^)\s]+)\)")
 ATX_RE = re.compile(r"^(#{1,6})\s+(.*)$", re.M)
 
 
-def slugify(heading):
-    """GitHub-style anchor slug, collapsing runs of whitespace to one hyphen."""
-    text = heading.strip().lower()
-    text = re.sub(r"[^\w\s-]", "", text)
-    return re.sub(r"[\s]+", "-", text).strip("-")
+def slugify(heading, collapse=True):
+    """GitHub-style anchor slug: lowercase, punctuation dropped, then one
+    hyphen per whitespace run (or, with collapse=False, per character).
+
+    Collapsing and not collapsing both matter: dropping punctuation between
+    words leaves the spaces that surrounded it, and GitHub hyphenates each one,
+    so "Install - a b" is "install--a-b". Both spellings are accepted so a
+    correct anchor is never annotated as broken.
+    """
+    text = re.sub(r"[^\w\s-]", "", heading.strip().lower())
+    return re.sub(r"[\s]+" if collapse else r"\s", "-", text).strip("-")
 
 
 def slugify_uncollapsed(heading):
-    """Same, but one hyphen per whitespace character rather than per run.
-
-    Dropping punctuation between words leaves the spaces that surrounded it,
-    and GitHub hyphenates each one: "Install - a b" becomes
-    "install--a-b", not "install-a-b". Both spellings are accepted so a
-    correct anchor is never annotated as broken.
-    """
-    text = heading.strip().lower()
-    text = re.sub(r"[^\w\s-]", "", text)
-    return re.sub(r"\s", "-", text).strip("-")
+    """One hyphen per whitespace character rather than per run."""
+    return slugify(heading, collapse=False)
 
 
 def headings(text):
