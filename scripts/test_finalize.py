@@ -51,7 +51,9 @@ class TestFrontmatter(TempWiki):
         parsed = finalize.parse_fields(fields)
         self.assertEqual(parsed["type"], "Reference")
         self.assertEqual(parsed["title"], "My Repo")
-        self.assertEqual(parsed["description"], "A thing that does stuff.")
+        # Upstream derives type and title only: a guessed description is worse
+        # than none, so none is written.
+        self.assertNotIn("description", parsed)
         self.assertEqual(parsed["openwiki_generated"], "true")
         self.assertIn("# My Repo", body)
 
@@ -98,8 +100,7 @@ class TestFrontmatter(TempWiki):
 
     def test_sidebar_file_gets_no_frontmatter(self):
         """_sidebar.md is the Docsify navigation partial, not a concept page.
-        Front matter injected here renders as nav content, and the derived
-        description is whatever the first line happens to be."""
+        Front matter injected here renders as nav content."""
         sidebar = self.write("_sidebar.md", "<!-- nav -->\n\n- [Home](/index.md)\n")
         finalize.pass_frontmatter(self.wiki)
         self.assertNotIn("type:", sidebar.read_text(encoding="utf-8"))
@@ -2340,9 +2341,6 @@ class TestReviewFixes(TempWiki):
                          encoding="utf-8")
         self.assertIsNotNone(finalize.read_state(state))
 
-    def test_derive_description_skips_ordered_and_plus_lists(self):
-        self.assertEqual(finalize.derive_description("1. first\n+ second\nProse.\n"),
-                         "Prose.")
 
 
 class TestReviewClaims(ClaimsWiki):

@@ -192,24 +192,6 @@ def derive_title(body):
 FENCE = "`" * 3  # written this way so the literal cannot close a Markdown fence
 
 
-def derive_description(body):
-    """First prose line: not a heading, list, fence, or table row."""
-    in_fence = False
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped.startswith(FENCE):
-            in_fence = not in_fence
-            continue
-        if in_fence or not stripped:
-            continue
-        if stripped[0] in "#-*>|":
-            continue
-        if re.match(r"(?:\d+\.|\+)", stripped):
-            continue
-        return stripped
-    return None
-
-
 def _escape(value):
     """Quote a scalar when YAML would otherwise misread it."""
     if value and (value[0] in "[{&*!|>%@`\"'" or ": " in value or value.endswith(":")):
@@ -256,8 +238,9 @@ def ensure_frontmatter(text, fallback_title):
         injected = "type: %s%s%s: true%s" % (FALLBACK_TYPE, newline, GENERATED_FIELD, newline)
         return "---" + newline + injected + fields_text + "---" + newline + body
 
+    # Only type and title are derived. Upstream is explicit that a
+    # code-guessed description is usually worse than none, so none is written.
     title = derive_title(body) or fallback_title
-    description = derive_description(body)
 
     # Determine line ending from body
     if "\r\n" in body:
@@ -265,10 +248,8 @@ def ensure_frontmatter(text, fallback_title):
     else:
         newline = "\n"
 
-    lines = ["---", "type: %s" % FALLBACK_TYPE, "title: %s" % _escape(title)]
-    if description:
-        lines.append("description: %s" % _escape(description))
-    lines += ["%s: true" % GENERATED_FIELD, "---", ""]
+    lines = ["---", "type: %s" % FALLBACK_TYPE, "title: %s" % _escape(title),
+             "%s: true" % GENERATED_FIELD, "---", ""]
     return newline.join(lines) + newline + body.lstrip("\r\n")
 
 
