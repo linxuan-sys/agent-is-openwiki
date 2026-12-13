@@ -992,9 +992,11 @@ def _is_key_line(line, key):
 
 
 def _split_fields(text):
-    """Return (newline, field_lines, body) for a document known to carry a
-    front matter block."""
+    """(newline, field_lines, body) for a document carrying front matter, or
+    None when it has no well-formed block."""
     fields_text, body = split_frontmatter(text)
+    if fields_text is None:
+        return None
     newline = "\r\n" if "\r\n" in fields_text else "\n"
     lines = fields_text.split(newline)
     if lines and lines[-1] == "":
@@ -1015,11 +1017,12 @@ def set_generated_event(text, by, at):
     """
     line = ("generated: { by: %s }" % _by_scalar(by) if at is None
             else "generated: { by: %s, at: %s }" % (_by_scalar(by), at))
-    fields_text, body = split_frontmatter(text)
-    if fields_text is None:
+    parts = _split_fields(text)
+    if parts is None:
         # No block at all (migrate normally guarantees one); create minimal.
-        return "---\n%s\n---\n\n%s" % (line, body.lstrip("\r\n"))
-    newline, lines, body = _split_fields(text)
+        return "---\n%s\n---\n\n%s" % (
+            line, split_frontmatter(text)[1].lstrip("\r\n"))
+    newline, lines, body = parts
     out, seen = [], False
     for candidate in lines:
         if _is_key_line(candidate, "generated"):
@@ -1034,10 +1037,10 @@ def set_generated_event(text, by, at):
 
 def remove_field(text, key):
     """Drop every top-level `key:` line from the front matter block."""
-    fields_text, _ = split_frontmatter(text)
-    if fields_text is None:
+    parts = _split_fields(text)
+    if parts is None:
         return text
-    newline, lines, body = _split_fields(text)
+    newline, lines, body = parts
     return _render_fields(newline, [l for l in lines if not _is_key_line(l, key)], body)
 
 
@@ -1063,10 +1066,10 @@ def repair_frontmatter(text):
     """Minimal OKF repair: drop an unparseable `generated` line and empty
     optional scalars. `openwiki_translation_pending` — a code-managed marker —
     is never touched."""
-    fields_text, _ = split_frontmatter(text)
-    if fields_text is None:
+    parts = _split_fields(text)
+    if parts is None:
         return text
-    newline, lines, body = _split_fields(text)
+    newline, lines, body = parts
     out = []
     for line in lines:
         key = line.split(":", 1)[0].strip() if ":" in line else None
