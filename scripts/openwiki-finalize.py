@@ -26,6 +26,7 @@ import pathlib
 import re
 import sqlite3
 import sys
+import unicodedata
 import urllib.parse
 
 # Upstream EXCLUDED_FILES at v0.5.0 is {index.md, log.md, INSTRUCTIONS.md}.
@@ -71,6 +72,11 @@ EXCLUDED_FILES = {"glossary.md"}
 _IGNORE_CACHE = {}
 
 
+def _repo_root(wiki):
+    """The repository root: the directory holding the wiki."""
+    return wiki.resolve().parent
+
+
 def _ignore_patterns(wiki):
     """Patterns from `<wiki parent>/.openwikiignore`, or [] when absent.
 
@@ -79,7 +85,7 @@ def _ignore_patterns(wiki):
     stamped, linked or indexed. A gitignore-style subset is enough here --
     `dir/` prefixes, globs, `#` comments, leading `/`.
     """
-    path = wiki.resolve().parent / ".openwikiignore"
+    path = _repo_root(wiki) / ".openwikiignore"
     try:
         mtime = path.stat().st_mtime_ns
     except OSError:
@@ -358,11 +364,12 @@ def _pages(wiki):
 
 
 def _rewrite_pages(wiki, transform):
-    """Apply transform(path, text) -> text to every page. Returns changed
-    paths, writing only what actually changed."""
+    """Apply transform(path, text, repo_root) -> text to every page. Returns
+    changed paths, writing only what actually changed."""
     changed = []
+    root = _repo_root(wiki)
     for path, text in _pages(wiki):
-        updated = transform(path, text)
+        updated = transform(path, text, root)
         if updated != text and write_text_or_skip(path, updated):
             changed.append(str(path))
     return changed
@@ -370,7 +377,7 @@ def _rewrite_pages(wiki, transform):
 
 def pass_frontmatter(wiki):
     """Backfill OKF front matter. Returns the list of changed paths."""
-    return _rewrite_pages(wiki, lambda path, text: ensure_frontmatter(
+    return _rewrite_pages(wiki, lambda path, text, _root: ensure_frontmatter(
         text, path.stem.replace("-", " ").title()))
 
 
@@ -556,7 +563,12 @@ MARKER_PREFIX = "openwiki: broken internal link"
 # LINK_RE does not match nested brackets like [a [b] c](url); such links go unflagged.
 # A missed annotation is benign. Handling arbitrary nesting would require a full Markdown
 # parser and risks false positives, which corrupt good content.
-LINK_RE = re.compile(r"\[(?P<text>[^\]]*)\]\((?P<href>[^)\s]+)\)")
+LINK_RE = re.compile(r"(?P<bang>!?)\[(?P<text>[^\]]*)\]\((?P<href>[^)\s]+)\)")
+# A link written inside a code span is an example, not a link.
+_INLINE_CODE_RE = re.compile(r"`+[^`]*`+")
+# Slug characters kept as-is: hyphen and underscore are punctuation by category
+# but are part of GitHub's slug alphabet.
+_SLUG_KEEP = frozenset("-_")
 ATX_RE = re.compile(r"^(#{1,6})\s+(.*)$", re.M)
 
 
@@ -569,7 +581,8 @@ def slugify(heading, collapse=True):
     so "Install - a b" is "install--a-b". Both spellings are accepted so a
     correct anchor is never annotated as broken.
     """
-    text = re.sub(r"[^\w\s-]", "", heading.strip().lower())
+    text = "".join(ch for ch in heading.strip().lower()
+                   if ch in _SLUG_KEEP or unicodedata.category(ch)[0] not in "PS")
     return re.sub(r"[\s]+" if collapse else r"\s", "-", text).strip("-")
 
 
@@ -629,21 +642,71 @@ def strip_markers_from_body(body):
     return "\n".join(kept), len(kept) != len(lines)
 
 
+_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_LINE_ANCHOR_RE = re.compile(r"^L\d+(?:-L\d+)?$")
+
+
 def _is_internal(href):
-    if href.startswith(("http://", "https://", "mailto:", "//", "#", "/")):
-        return False
-    return True
+    """Only a URL scheme or a protocol-relative href points outside the wiki."""
+    return not href.startswith("//") and not _SCHEME_RE.match(href)
+
+
+def _mask_inline_code(line):
+    """Blank out `code spans` so a link written inside one is not checked."""
+    return _INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), line)
+
+
+def _anchor_missing(anchor, slugs):
+    """Whether `anchor` names no heading. GitHub line anchors (#L10-L20) are a
+    different namespace and are never checked."""
+    return (bool(anchor) and not _LINE_ANCHOR_RE.match(anchor)
+            and slugify(urllib.parse.unquote(anchor)) not in slugs)
+
+
+def _headings_of(path):
+    """Heading slugs of a page, empty when it cannot be read as text."""
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            return headings(f.read())
+    except (OSError, UnicodeDecodeError):
+        return frozenset()
+
+
+def _anchor_problems(href, missing):
+    return [(href, "heading anchor not found")] if missing else []
+
+
+def _link_problems(path, href, root, page_headings):
+    """Every reason this href fails to resolve, as (href, reason) pairs."""
+    target_part, _, anchor = href.partition("#")
+    if target_part.startswith("/"):
+        return [(href, "root-absolute href does not resolve against the "
+                       "repository root")]
+    if not target_part:
+        return _anchor_problems(href, _anchor_missing(anchor, page_headings))
+    # Undo the percent-encoding render_index applies to its own generated hrefs
+    # (e.g. "foo%281%29.md" -> "foo(1).md") so a self-authored link resolves
+    # against the real filename.
+    target = (path.parent / urllib.parse.unquote(target_part)).resolve()
+    if target != root and root not in target.parents:
+        return [(href, "href escapes the repository root")]
+    if not target.exists():
+        return [(href, "target not found")]
+    if target.suffix != ".md":
+        return []
+    return _anchor_problems(href, _anchor_missing(anchor, _headings_of(target)))
 
 
 def pass_links(wiki):
     """Annotate broken relative links and anchors. Returns changed paths."""
-    def annotate(path, original):
+    def annotate(path, original, root):
         # Split frontmatter from body so we only process body links, and so
         # marker stripping never has to reason about the front matter block.
         fm_text, original_body = split_frontmatter(original)
         had_frontmatter = fm_text is not None
 
         body, had_markers = strip_markers_from_body(original_body)
+        page_headings = headings(original)
 
         found_problem = False
         out_lines = []
@@ -658,29 +721,12 @@ def pass_links(wiki):
 
             # Only process links outside of fenced code blocks.
             if i not in fenced:
-                for match in LINK_RE.finditer(line):
+                for match in LINK_RE.finditer(_mask_inline_code(line)):
                     href = match.group("href")
-                    if not _is_internal(href):
+                    if match.group("bang") or not _is_internal(href):
                         continue
-                    target_part, _, anchor = href.partition("#")
-                    if not target_part:
-                        continue
-                    # Undo the percent-encoding render_index applies to its own
-                    # generated hrefs (e.g. "foo%281%29.md" -> "foo(1).md") so
-                    # a self-authored link resolves against the real filename.
-                    target = (path.parent / urllib.parse.unquote(target_part)).resolve()
-                    if not target.exists():
-                        problems.append((href, "target not found"))
-                        continue
-                    if anchor and target.suffix == ".md":
-                        try:
-                            with open(target, encoding="utf-8", newline="") as f:
-                                target_text = f.read()
-                        except (OSError, UnicodeDecodeError):
-                            problems.append((href, "heading anchor not found"))
-                            continue
-                        if slugify(urllib.parse.unquote(anchor)) not in headings(target_text):
-                            problems.append((href, "heading anchor not found"))
+                    problems.extend(
+                        _link_problems(path, href, root, page_headings))
 
             indent = line[: len(line) - len(line.lstrip())]
             for href, reason in problems:
@@ -883,7 +929,7 @@ def pass_mermaid(wiki):
     """Degrade unparseable mermaid fences to text, annotating why. Returns
     changed paths. A fence already carrying the marker is left for the worker
     that owns it, so a second run is a byte-identical no-op."""
-    def degrade(_path, text):
+    def degrade(_path, text, _root):
         fm_text, body = split_frontmatter(text)
         lines = body.split("\n")
         replace = {}
@@ -919,7 +965,7 @@ STATE_FILENAME = ".openwiki-run.json"
 def state_path_for(wiki):
     """Repo-root provenance state: the directory holding the wiki, mirroring
     the `.run.json` beside the wiki rather than inside it."""
-    return wiki.resolve().parent / STATE_FILENAME
+    return _repo_root(wiki) / STATE_FILENAME
 
 
 _GENERATED_RE = re.compile(
@@ -1128,7 +1174,7 @@ _CLAIMS_SCHEMA = (
 def claims_db_path(wiki):
     """Claim ledger: one sqlite file at the repo root, beside the state file,
     never inside the wiki (so no markdown-finding pass ever sees it)."""
-    return wiki.resolve().parent / CLAIMS_DB_FILENAME
+    return _repo_root(wiki) / CLAIMS_DB_FILENAME
 
 
 def page_id_for(path, wiki):
@@ -1244,7 +1290,7 @@ def refresh_source_hashes(wiki):
     db = _open_claims(wiki)
     if db is None:
         return 0
-    root = wiki.resolve().parent
+    root = _repo_root(wiki)
     hashes = {}
     try:
         for (raw,) in db.execute("SELECT evidence FROM claims").fetchall():
@@ -1350,11 +1396,10 @@ def pass_claims(wiki):
     db = _open_claims(wiki, warn=True)
     if db is None:
         return []
-    root = wiki.resolve().parent
     source_hashes = read_source_hashes(db)
     line_counts = {}
     changed = []
-    def reconcile(path, text):
+    def reconcile(path, text, root):
         page_id = page_id_for(path, wiki)
         rows = db.execute(
             "SELECT id, evidence, status FROM claims WHERE page_id = ? "
@@ -1472,7 +1517,7 @@ def claims_submit(wiki, page_id, payload):
                  json.dumps(_evidence_list(claim.get("evidence")), ensure_ascii=False)))
         # 提交即断言"证据今天成立"：把刚写的引用源哈希一并记下，下一次收尾
         # 才不会立刻把它标回 stale（否则得等下一次快照，顺序又成了契约）。
-        root = wiki.resolve().parent
+        root = _repo_root(wiki)
         for claim in named + unnamed:
             for ref in _evidence_list(claim.get("evidence")):
                 parsed = _evidence_ref(ref)

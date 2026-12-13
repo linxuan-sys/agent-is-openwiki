@@ -567,10 +567,50 @@ class TestLinks(TempWiki):
         self.assertNotIn(MARKER, ok.read_text(encoding="utf-8"))
         self.assertIn(MARKER, bad.read_text(encoding="utf-8"))
 
-    def test_external_and_absolute_links_are_ignored(self):
-        p = self.write("a.md", "# A\n\n[x](https://example.com) [y](/abs/path)\n")
+    def test_external_links_are_ignored_and_root_absolute_is_flagged(self):
+        """A scheme points outside the wiki; a root-absolute href points at
+        nothing a repository consumer can resolve, so it is a broken link."""
+        p = self.write("a.md", "# A\n\n[x](https://example.com)\n")
         finalize.pass_links(self.wiki)
         self.assertNotIn(MARKER, p.read_text(encoding="utf-8"))
+        p = self.write("b.md", "# B\n\n[y](/abs/path.md)\n")
+        finalize.pass_links(self.wiki)
+        self.assertIn("root-absolute", p.read_text(encoding="utf-8"))
+
+    def test_image_links_are_not_checked(self):
+        p = self.write("a.md", "# A\n\n![alt](missing.png)\n")
+        finalize.pass_links(self.wiki)
+        self.assertNotIn(MARKER, p.read_text(encoding="utf-8"))
+
+    def test_link_inside_inline_code_is_not_checked(self):
+        p = self.write("a.md", "# A\n\nWrite `[x](missing.md)` to link.\n")
+        finalize.pass_links(self.wiki)
+        self.assertNotIn(MARKER, p.read_text(encoding="utf-8"))
+
+    def test_same_file_anchor_is_checked(self):
+        ok = self.write("ok.md", "# OK\n\n## Real\n\n[x](#real)\n")
+        bad = self.write("bad.md", "# Bad\n\n[x](#nope)\n")
+        finalize.pass_links(self.wiki)
+        self.assertNotIn(MARKER, ok.read_text(encoding="utf-8"))
+        self.assertIn(MARKER, bad.read_text(encoding="utf-8"))
+
+    def test_github_line_anchor_is_not_checked(self):
+        self.write("a.md", "# A\n\n## Real\n")
+        p = self.write("b.md", "# B\n\n[x](a.md#L10-L20)\n")
+        finalize.pass_links(self.wiki)
+        self.assertNotIn(MARKER, p.read_text(encoding="utf-8"))
+
+    def test_link_escaping_the_repository_root_is_flagged(self):
+        p = self.write("a.md", "# A\n\n[x](../../../../etc/hosts)\n")
+        finalize.pass_links(self.wiki)
+        self.assertIn("escapes the repository root", p.read_text(encoding="utf-8"))
+
+    def test_combining_marks_are_part_of_the_slug(self):
+        """`Cafe` + U+0301 slugifies to "cafe" + mark, exactly as GitHub does,
+        so the mark-free spelling is a different (broken) anchor."""
+        p = self.write("a.md", "# A\n\n## Cafe\u0301\n\n[x](#cafe)\n")
+        finalize.pass_links(self.wiki)
+        self.assertIn(MARKER, p.read_text(encoding="utf-8"))
 
     def test_link_outside_wiki_that_exists_is_valid(self):
         (self.tmp / "README.md").write_text("# Readme\n", encoding="utf-8")
