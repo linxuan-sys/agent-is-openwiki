@@ -896,7 +896,7 @@ class TestIdempotence(TempWiki):
         self.full_run()
         after_one = self.snapshot()
         state = self.tmp / ".openwiki-run.json"
-        self.assertFalse(state.exists(), "finalize mode must consume the state file")
+        self.assertTrue(state.exists(), "finalize mode writes the rolling baseline")
         self.full_run()
         self.assertEqual(self.snapshot(), after_one)
 
@@ -958,6 +958,35 @@ class TestIdempotence(TempWiki):
         self.assertEqual(self.run_cli().returncode, 0)
         self.assertEqual(kept.read_text(encoding="utf-8"), kept_before)
         self.assertIn("One, edited.", changed.read_text(encoding="utf-8"))
+
+    def test_hand_edit_before_a_bare_finalize_is_stamped(self):
+        # 滚动基线让"改完直接收尾、忘了先快照"也能正确盖戳。
+        page = self.write("a.md", "# A\n\nOne.\n")
+        self.full_run()
+        self.write("a.md", "# A\n\nTwo.\n")
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("provenance 1", r.stdout)
+        self.assertIn("generated: { by:", page.read_text(encoding="utf-8"))
+
+    def test_snapshot_after_the_edit_keeps_the_rolling_baseline(self):
+        # 快照不覆盖既有基线：它抹不掉"上次运行之后"的改动。
+        self.write("a.md", "# A\n\nOne.\n")
+        self.full_run()
+        self.write("a.md", "# A\n\nTwo.\n")
+        snap = self.run_cli("--snapshot")
+        self.assertEqual(snap.returncode, 0, snap.stderr)
+        self.assertIn("baseline kept", snap.stdout)
+        self.assertIn("provenance 1", self.run_cli().stdout)
+
+    def test_second_bare_finalize_is_a_no_op(self):
+        self.write("a.md", "# A\n\nOne.\n")
+        self.full_run()
+        after_one = self.snapshot()
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("provenance 0", r.stdout)
+        self.assertEqual(self.snapshot(), after_one)
 
     def test_exit_zero_on_missing_directory(self):
         script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
@@ -1802,6 +1831,37 @@ class TestClaimsSubmit(ClaimsWiki):
         self.assertIn("+ c1", result.stdout)
 
 
+    def test_marker_left_by_an_out_of_band_reconciliation_is_dropped(self):
+        # claims-submit 先把 claim 改回 current，页上标记就得由 gate 清掉。
+        src = self.source("src/a.py", "one\n")
+        self.ledger("a", [self.claim(evidence=["repo://src/a.py#L1-L1"])])
+        page = self.write("a.md", self.PAGE)
+        self.snapshot()  # 记录源哈希
+        src.write_text("one\ntwo\n", encoding="utf-8")
+        self.run_pass()  # 标 stale
+        self.assertIn("stale claim c1", page.read_text(encoding="utf-8"))
+        finalize.claims_submit(self.wiki, "a", {"claims": [
+            self.claim(evidence=["repo://src/a.py#L1-L2"])]})
+        self.run_pass()
+        self.assertNotIn("stale claim c1", page.read_text(encoding="utf-8"))
+
+    def test_cli_rejects_a_bare_path_evidence(self):
+        # 裸路径写进账本后，收尾的 gate 只当"不是它能检查的证据"放过，
+        # worker 的错就再没人发现。所以提交时就拒。
+        payload = self.tmp / "payload.json"
+        payload.write_text(json.dumps({"claims": [
+            {"statement": "s", "evidence": ["src/a.py"]}]}), encoding="utf-8")
+        script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
+        result = subprocess.run(
+            [sys.executable, str(script), "claims-submit", "a", str(payload),
+             "--wiki", str(self.wiki)],
+            capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("repo://", result.stdout)
+        self.assertFalse(finalize.claims_db_path(self.wiki).exists(),
+                         "bad payload must not create the ledger")
+
+
 class TestIssues(ClaimsWiki):
     def _issues(self):
         import contextlib
@@ -2056,7 +2116,7 @@ class TestGatesEndToEnd(TempWiki):
         self.assertIn("indexes 0, links 0, provenance 0", second.stdout)
         self.assertIn("claims 0, mermaid 0", second.stdout)
         self.assertEqual(self.snapshot_bytes(), after_one)
-        self.assertFalse((self.tmp / ".openwiki-run.json").exists())
+        self.assertTrue((self.tmp / ".openwiki-run.json").exists())
 
     def test_wiki_without_ledgers_or_mermaid_is_unchanged_by_the_gates(self):
         self.write("a.md", "# A\n\nBody.\n")

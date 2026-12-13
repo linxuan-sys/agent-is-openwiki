@@ -41,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.25"
+VERSION = "0.9.26"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -1026,11 +1026,12 @@ def body_hash(text):
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-def write_state(wiki):
-    """Migrate front matter, then snapshot per-page body hashes + prior
-    generated events. Overwrites any stale state file. Returns
-    (migrated_count, snapshot_count)."""
-    migrated = len(pass_frontmatter(wiki))
+def write_state(wiki, migrate=True):
+    """Migrate front matter, then write the per-page body hashes + current
+    generated events. This is the rolling baseline: finalize calls it again at
+    the end of every run, so the next run starts from the bodies this one
+    produced. Returns (migrated_count, snapshot_count)."""
+    migrated = len(pass_frontmatter(wiki)) if migrate else 0
     entries = []
     for path in markdown_files(wiki):
         if path.name in RESERVED:
@@ -1068,13 +1069,6 @@ def read_state(state_path):
         return None
     return data if isinstance(data, list) and all(
         isinstance(e, dict) and isinstance(e.get("page"), str) for e in data) else None
-
-
-def delete_state(state_path):
-    try:
-        state_path.unlink()
-    except OSError:
-        pass
 
 
 CLAIMS_DB_FILENAME = ".openwiki-claims.db"
@@ -1338,8 +1332,11 @@ def pass_claims(wiki):
                     if status != "stale":
                         updates.append(("stale", page_id, cid))
                     stale.append((safe, "; ".join(reasons)))
-                elif status == "stale" and not unverifiable:
-                    updates.append(("current", page_id, cid))
+                elif not unverifiable:
+                    # 标记归 gate 所有：即使 claim 已被 claims-submit 提前改回
+                    # current，残留的标记也要在这里清掉，否则它会永远留在页上。
+                    if status == "stale":
+                        updates.append(("current", page_id, cid))
                     restore.append(safe)
             new_body = _sync_stale_markers(
                 body, stale, restore, "\r\n" if "\r\n" in body else "\n")
@@ -1379,6 +1376,15 @@ def claims_submit(wiki, page_id, payload):
     status current (a revision is the worker re-asserting it against today's
     source), and every other row survives untouched.
     """
+    # 证据格式先校验，再碰账本：裸路径（src/a.py）写进去，收尾的 gate 只当
+    # "不是它能检查的证据"放过，worker 的错就永远没人发现。
+    for claim in payload.get("claims") or []:
+        if not isinstance(claim, dict):
+            continue
+        for ref in _evidence_list(claim.get("evidence")):
+            if not isinstance(ref, str) or not _EVIDENCE_RE.match(ref):
+                raise ValueError(
+                    "evidence must be repo://<path>[#L<n>-L<m>], got %r" % (ref,))
     db = _connect_claims(wiki, create=True)
     if db is None:
         return None
@@ -1420,6 +1426,18 @@ def claims_submit(wiki, page_id, payload):
                 "(page_id, id, statement, evidence, status) VALUES (?, ?, ?, ?, 'current')",
                 (page_id, cid, claim.get("statement") or "",
                  json.dumps(_evidence_list(claim.get("evidence")), ensure_ascii=False)))
+        # 提交即断言"证据今天成立"：把刚写的引用源哈希一并记下，下一次收尾
+        # 才不会立刻把它标回 stale（否则得等下一次快照，顺序又成了契约）。
+        root = wiki.resolve().parent
+        for claim in named + unnamed:
+            for ref in _evidence_list(claim.get("evidence")):
+                parsed = _evidence_ref(ref)
+                path = _source_path(root, parsed[0]) if parsed else None
+                sha = _file_sha256(path) if path is not None else None
+                if sha is not None:
+                    db.execute(
+                        "INSERT OR REPLACE INTO source_hashes (path, sha) "
+                        "VALUES (?, ?)", (parsed[0], sha))
         db.commit()
     except sqlite3.Error:
         try:
@@ -1452,7 +1470,11 @@ def claims_submit_main(argv):
     if not isinstance(payload, dict):
         print("openwiki-finalize: claims-submit: payload must be a JSON object")
         return 1
-    summary = claims_submit(pathlib.Path(args.wiki), args.page_id, payload)
+    try:
+        summary = claims_submit(pathlib.Path(args.wiki), args.page_id, payload)
+    except ValueError as exc:
+        print("openwiki-finalize: claims-submit: %s" % exc)
+        return 1
     if summary is None:
         print("openwiki-finalize: claims-submit: ledger unavailable")
         return 1
@@ -1574,8 +1596,16 @@ def main():
         return 0
 
     if args.snapshot:
-        fm, pages = write_state(wiki)
-        print("openwiki-finalize: migrated %d file(s), snapshot %d page(s)" % (fm, pages))
+        if state_path_for(wiki).exists():
+            # 基线是滚动的：上一次收尾写回的哈希就是本轮起点。覆盖它会把
+            # "上次运行之后的手工改动"抹掉，收尾再也看不见它们，所以这里
+            # 只迁移与刷新源哈希。
+            migrated = len(pass_frontmatter(wiki))
+            print("openwiki-finalize: migrated %d file(s), baseline kept" % migrated)
+        else:
+            fm, pages = write_state(wiki)
+            print("openwiki-finalize: migrated %d file(s), snapshot %d page(s)"
+                  % (fm, pages))
         print("openwiki-finalize: source hashes %d" % refresh_source_hashes(wiki))
         return 0
 
@@ -1589,7 +1619,10 @@ def main():
     clm = pass_claims(wiki)
     mmd = pass_mermaid(wiki)
     prov = pass_provenance(wiki, actor, utc_now(), state_path_for(wiki))
-    delete_state(state_path_for(wiki))
+    # 写回而不是删除：本轮结束时的正文哈希就是下一轮的起点。于是重复收尾
+    # 幂等，快照与编辑的先后顺序也不再敏感。不再迁移 front matter —— 那是
+    # Step 2 的职责，收尾不该替 worker 猜 type/title。
+    write_state(wiki, migrate=False)
     for warning in report_excluded_dirs(wiki):
         print(warning)
     print("openwiki-finalize: indexes %d, links %d, provenance %d"

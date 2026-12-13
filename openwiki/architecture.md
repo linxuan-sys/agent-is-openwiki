@@ -3,7 +3,7 @@ type: 架构总览
 title: 架构 —— 一次运行如何执行
 description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: group/free, at: 2026-12-13T10:16:44Z }
+generated: { by: group/free, at: 2026-12-13T10:27:54Z }
 ---
 
 # 架构 —— 一次运行如何执行
@@ -110,11 +110,11 @@ python3 <finalizer> --snapshot openwiki
 ```
 
 为缺少 OKF front matter 的页面回填之（推断字段标注 `openwiki_generated: true`，供之后的
-运行升级），并在仓库根写入 `.openwiki-run.json`：每个概念页的正文哈希（去掉 front matter
-后正文的 SHA-256）及其先前的 `generated` 事件。该状态文件位于 `openwiki/` 之外，由
-Step 3b 消费并删除，被下一次运行覆盖 —— 两个步骤之间的崩溃会自我修正。wiki 目录还
-不存在时（init 的第一步），快照不建目录，只写一份空基线：否则收尾无状态可比，worker
-之后写出的每一页都拿不到 `generated` 戳。快照模式还会刷新
+运行升级），并维护仓库根的 `.openwiki-run.json`：每个概念页的正文哈希（去掉 front matter
+后正文的 SHA-256）及其当前的 `generated` 事件。它是**滚动基线** —— 上一次收尾写回的哈希
+就是本轮起点，所以基线已存在时快照不覆盖它（覆盖会抹掉上次运行之后的手工改动，收尾就再也
+看不见），只有基线缺失时才建立它；wiki 目录还不存在时（init 的第一步）写一份空基线，
+否则收尾无状态可比，worker 之后写出的每一页都拿不到 `generated` 戳。快照模式还会刷新
 每条 Claim 证据引用背后的源文件哈希，并且一次 **claims 预检**（`python3 <finalizer>
 --issues`）把过期的 Claim 暴露给规划器。
 
@@ -168,21 +168,24 @@ python3 <Step 2 的路径> openwiki --actor <你正在运行所用的模型>
 重新生成每个目录的 `index.md`（根目录带 `okf_version: "0.2"`），用 HTML 注释标注断开的
 内部链接而不是删除任何东西，对每个 ```mermaid 围栏做结构化 lint（行尾悬空的箭头也算坏围栏）（失败的围栏降级为 ```text
 并附修复注释），将 Claim 证据与 Step 2 的源哈希对账（过期 Claim 在页面中得到修复注释、
-账本中 `status: stale`；复核后未变的证据恢复 `current`），然后对账 **generated 溯源**：
+账本中 `status: stale`；复核后未变的证据恢复 `current`，对应注释由收尾清除；
+`claims-submit` 提交时就把证据源哈希记进账本，不必等下一次快照），然后对账 **generated 溯源**：
 本次运行正文有变的页面被盖 `generated: { by: <actor>, at: <now> }` 戳并去掉任何遗留的
-`timestamp`；未变的页面保持（或恢复为）原有戳。它删除 `.openwiki-run.json`，总是以退出码
-0 退出，从不删除内容。**没有基线就不盖戳**：`.openwiki-run.json` 缺失时（只跑了收尾而没
+`timestamp`；未变的页面保持（或恢复为）原有戳。最后它把本轮结束时的正文哈希写回
+`.openwiki-run.json`，总是以退出码 0 退出，从不删除内容。**没有基线就不盖戳**：`.openwiki-run.json` 缺失时（只跑了收尾而没
 先跑 Step 2）provenance 整段跳过并打印 `provenance skipped — no snapshot state`，一个
 front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at`
 刷成当前运行的时间（`TestIdempotence.test_bare_finalize_without_snapshot_keeps_stamps_and_bodies`
-等三个用例钉住）。顺序同样是契约：`--snapshot` 必须在正文编辑之前跑 —— 基线取的是快照那一刻
-的正文，更早的改动会被当成没变，那几页的戳不前进。它按契约幂等 —— 每次运行都先 `--snapshot`、且不改变任何页面正文的
+等三个用例钉住）。滚动基线让顺序不再敏感：改完直接收尾、或收尾前又跑了一次快照，都能看见
+改动并盖戳（`TestIdempotence.test_hand_edit_before_a_bare_finalize_is_stamped` 与
+`test_snapshot_after_the_edit_keeps_the_rolling_baseline` 钉住）；重复收尾是零改动的空转
+（`test_second_bare_finalize_is_a_no_op`）。唯一需要顺序的是第一次运行 —— 那时还没有基线。它按契约幂等 —— 不改变任何页面正文的
 运行让每个 wiki 文件字节级不变 —— 否则一次空转的 `update` 会搅动文件并击穿下文描述的门。
 
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.25
+openwiki-finalize: version 0.9.26
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、

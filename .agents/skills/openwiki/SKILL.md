@@ -139,7 +139,11 @@ done
 python3 <the path from the previous command> --snapshot openwiki
 ```
 
-它给缺 front matter 的页回填 OKF front matter（把猜测标为 `openwiki_generated: true`，供后续运行升级），在仓库根写 `.openwiki-run.json`（每个概念页的正文哈希加它先前的 `generated` 事件），并刷新 `.openwiki-claims.db` 里每条 Claim 证据引用背后的源文件哈希。状态文件住在 `openwiki/` 外，被 Step 3b 消费并删除，被下一次运行覆盖——两步之间崩溃会自我纠正。
+它给缺 front matter 的页回填 OKF front matter（把猜测标为 `openwiki_generated: true`，供后续运行升级），并刷新 `.openwiki-claims.db` 里每条 Claim 证据引用背后的源文件哈希。它还在仓库根维护
+`.openwiki-run.json` —— 每个概念页的正文哈希加它当前的 `generated` 事件，即**滚动基线**：
+上一次收尾写回的哈希就是本轮起点。基线已存在时快照**不覆盖**它（覆盖会抹掉上次运行之后的
+手工改动，收尾就再也看不见），只回填 front matter 与刷新源哈希；只有基线缺失时才建立它
+（init 的第一步，wiki 目录还不存在时写一份空基线）。
 
 **[adapted] Claims 预检。** 参考实现把 Claims 放在持久的服务端存储里，并把过期的暴露给规划者。这里存储是仓库根的 `.openwiki-claims.db`（sqlite3，python 标准库），预检是一条命令：
 
@@ -229,7 +233,9 @@ tags: [<stable English tag>, ...]
 python3 <the Step 2 path> claims-submit <page-id> <payload.json>
 ```
 
-其中 `<page-id>` 是页路径相对 `openwiki/`、去掉 `.md`（保留斜杠），payload 只带你的编辑所需的决策：`confirmedClaimIds` 给复核后保持不变的 issue Claims，`claims` 给修订或新命题，`retractedClaimIds` 给移除的命题。脚本自动保留其余当前 Claims。读页里的过期 claim HTML 注释（Step 3b 写的）以知道哪些 Claims 需要显式决策；普通聚焦更新不需要列整个账本。每个证据资源必须是规范仓库 URI，如 `repo://src/agent/index.ts` 或 `repo://src/agent/index.ts#L40-L82`；裸路径如 `src/agent/index.ts` 非法。若命令报校验错误，读它、纠正页或 payload、重试；worker 在一次成功提交后完成。
+其中 `<page-id>` 是页路径相对 `openwiki/`、去掉 `.md`（保留斜杠），payload 只带你的编辑所需的决策：`confirmedClaimIds` 给复核后保持不变的 issue Claims，`claims` 给修订或新命题，`retractedClaimIds` 给移除的命题。脚本自动保留其余当前 Claims。读页里的过期 claim HTML 注释（Step 3b 写的）以知道哪些 Claims 需要显式决策；普通聚焦更新不需要列整个账本。每个证据资源必须是规范仓库 URI，如 `repo://src/agent/index.ts` 或 `repo://src/agent/index.ts#L40-L82`；裸路径如 `src/agent/index.ts` 非法。若命令报校验错误，读它、纠正页或 payload、重试；worker 在一次成功提交后完成。提交同时
+把证据源文件哈希记进账本，下一次收尾不会立刻把它标回 stale；页上残留的过期注释在证据
+复核通过后由收尾自动清除。
 
 Claims 实质标准：
 - Claim 是关于系统的、可独立验证、有证据支撑的命题。Claims 应捕捉实质系统真相：职责与可观察行为；架构角色与所有权边界；数据与控制流；组件间关系；不变量、生命周期、顺序、失败语义；配置、安全、持久化、运维行为；重要扩展边界。
@@ -312,9 +318,12 @@ Front matter 要求（OKF）：
 python3 <the Step 2 path> openwiki --actor <the model you are running as>
 ```
 
-它重生成每个目录 `index.md`（根带 `okf_version: "0.2"`），标注坏内部链接，对每个 ```mermaid 围栏做结构 lint（失败围栏变 ```text 加修复注释），把 Claim 证据与 Step 2 源哈希对账（过期 Claims 得修复注释加 `.openwiki-claims.db` 里 `status: stale`；复核后未变的证据恢复 `current`），然后对账生成出处：本次正文变了的页盖 `generated: { by: <actor>, at: <now> }` 并丢掉遗留 `timestamp`；未变的页保留（或恢复）先前盖章。它删除 `.openwiki-run.json`，总是 exit 0，绝不删内容。
+它重生成每个目录 `index.md`（根带 `okf_version: "0.2"`），标注坏内部链接，对每个 ```mermaid 围栏做结构 lint（失败围栏变 ```text 加修复注释），把 Claim 证据与 Step 2 源哈希对账（过期 Claims 得修复注释加 `.openwiki-claims.db` 里 `status: stale`；复核后未变的证据恢复 `current`），然后对账生成出处：本次正文变了的页盖 `generated: { by: <actor>, at: <now> }` 并丢掉遗留
+`timestamp`；未变的页保留（或恢复）先前盖章。最后它把本轮结束时的正文哈希**写回**
+`.openwiki-run.json`，让下一次运行从这里起算。总是 exit 0，绝不删内容。
 
-**没有基线就不盖戳。** `.openwiki-run.json` 缺失时（例如只跑了收尾而没先跑 Step 2），provenance 整段跳过并打印 `openwiki-finalize: provenance skipped — no snapshot state`，一个 front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at` 刷成当前时间。顺序也是契约的一部分：`--snapshot` 必须在正文编辑**之前**跑，基线取的是快照那一刻的正文，之前就已存在的改动会被当成没变，那几页的戳不会前进。
+**没有基线就不盖戳。** `.openwiki-run.json` 缺失时（例如只跑了收尾而没先跑 Step 2），provenance 整段跳过并打印 `openwiki-finalize: provenance skipped — no snapshot state`，一个 front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at` 刷成当前时间。滚动基线让顺序不再敏感：改完直接收尾、或收尾前又跑了一次快照，都能看见改动并盖戳；
+重复收尾是零改动的空转。唯一需要顺序的是**第一次**运行 —— 那时还没有基线。
 
 在 wiki 工作之后跑它。它幂等：每次运行都先 `--snapshot`、且正文未变的运行让每个 wiki 文件字节不变（只有 `.last-update.json` 在 Step 4 刷新，by design）。
 
