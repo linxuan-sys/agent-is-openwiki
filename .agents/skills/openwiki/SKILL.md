@@ -1,6 +1,6 @@
 ---
 name: openwiki
-description: Generate or maintain an openwiki/ documentation wiki for this repository. Use when asked to initialize, build, update, or refresh the repo's OpenWiki docs. Auto-detects init (no openwiki/ yet) vs update (openwiki/ exists). Zero-dependency OpenWiki-style documentation wiki skill for shell-based agent hosts.
+description: 生成本仓库的 openwiki/ 文档 wiki 或维护它。当被要求初始化、构建、更新或刷新本仓库的 OpenWiki 文档时使用。自动判定 init（还没有 openwiki/）还是 update（openwiki/ 已存在）。
 license: MIT
 ---
 
@@ -50,7 +50,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 ```
 
 **全部**满足时跳过模型工作：
-- `status --short` 在去掉路径为 `openwiki/.last-update.json` 或位于 `openwiki/experience/` 下的行后为空（**[adapted]** —— 该子树由 observe 模式积累，不是从仓库证据推导的，所以未提交的观察不构成跑模型的理由；参考实现 没有这个子树，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
+- `status --short` 在去掉路径为 `openwiki/.last-update.json` 或位于 `openwiki/experience/` 下的行后为空（**[adapted]** —— 该子树由 observe 模式积累，不是从仓库证据推导的，所以未提交的观察不构成跑模型的理由；参考实现没有这个子树，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
 - HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下。
 
 若跳过：刷新运行时间戳，让新鲜度检查反映真实的最后一次运行（参考实现行为 —— 空转更新也算 OpenWiki 跑过），报告"wiki already current — no repository changes since `<gitHead>`"，然后停。刷新用：
@@ -235,7 +235,7 @@ Claims 实质标准：
 - Claim 是关于系统的、可独立验证、有证据支撑的命题。Claims 应捕捉实质系统真相：职责与可观察行为；架构角色与所有权边界；数据与控制流；组件间关系；不变量、生命周期、顺序、失败语义；配置、安全、持久化、运维行为；重要扩展边界。
 - 一个函数或组件可支撑多条 Claims，只要每条记录不同的实质真相。反之，不要仅因某符号存在、接受/返回某类型、住在某路径、继承某基类就建 Claim，除非该事实实质改变读者理解、使用、运维或安全改动系统的方式。
 - 原子意味着一个连贯、可独立证伪的想法，不是一个文件、符号、句子或源码行。单条 Claim 可连接多个组件、引用多个证据资源，只要它们共同确立一个关系或端到端行为。
-- 每个证据资源必须用规范 `repo://<仓库相对路径>` 形式，可选后接语言无关的行范围如 `#L20-L48`。绝不提交裸路径如 `src/agent/index.ts`。
+- 每个证据资源必须用规范 `repo://<repository-relative-path>` 形式，可选后接语言无关的行范围如 `#L20-L48`。绝不提交裸路径如 `src/agent/index.ts`。
 - 用这个重要性测试：若该命题为假，会实质改变读者的架构模型、实现决策、运维预期或安全改动计划吗？不会就省略。
 - 确保 wiki 依赖的每条重要的、源依赖的命题都有代表。完整性优先于最小化 Claim 数。不要仅因同一函数或组件已支撑另一条 Claim 就省略不同真相。覆盖建立后，移除语义重复的 Claims 与实现琐事。
 

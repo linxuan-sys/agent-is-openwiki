@@ -1,6 +1,6 @@
 ---
-name: openwiki-en
-description: Human-readable English twin of SKILL.md (the loaded skill is the Chinese SKILL.md). Not loaded by hosts; for reading only. Code blocks, commands, and ${...} slots are verbatim.
+name: openwiki
+description: Generate or maintain an openwiki/ documentation wiki for this repository. Use when asked to initialize, build, update, or refresh the repo's OpenWiki docs. Auto-detects init (no openwiki/ yet) vs update (openwiki/ exists).
 license: MIT
 ---
 
@@ -12,10 +12,11 @@ from the user overrides it.**
 # openwiki — documentation wiki agent
 
 OpenWiki-style documentation wiki skill for shell-based agent hosts —
-**Codex**, **opencode**, **Claude Code**, and **Pi** all load this file. You are the agent; this
-repository is the target. Resolve the mode, collect git evidence, then act on the system
-prompt below. The only runtime dependency is `python3` (standard library, including
-`sqlite3`); everything else is your host's own tools.
+**Codex**, **opencode**, **Claude Code**, and **Pi** all load this file. An independently
+maintained personal project. You are the agent; this repository is the target. Resolve the
+mode, collect git evidence, then act on the system prompt below. The only runtime
+dependency is `python3` (standard library, including `sqlite3`); everything else is your
+host's own tools.
 
 Where the hosts differ, this file says so inline. The only real difference is subagents:
 opencode and Claude Code have a Task tool, Codex does not, and Pi does not by default
@@ -213,7 +214,7 @@ refreshes the source-file hashes behind every Claim evidence reference in
 by Step 3b, and is overwritten by the next run — a crash between the steps is
 self-correcting.
 
-**[adapted] Claims preflight.** Upstream keeps Claims in a durable server-side store and
+**[adapted] Claims preflight.** The reference keeps Claims in a durable server-side store and
 surfaces stale ones to the planner. Here the store is `.openwiki-claims.db` (sqlite3,
 python standard library) at the repository root, and the preflight is one command:
 
@@ -225,15 +226,7 @@ Keep its output as the **Claims requiring attention** list for the Phase 1 promp
 
 ## Step 3 — System prompt (act as this agent)
 
-The prompts and shared discipline blocks are this repository's deliverable, edited here directly. Harness adaptations are marked
-> `[adapted]`: (a) DeepAgents' virtual filesystem → your host's shell and file-editing tools
-> (`ls`, `rg`/`grep`, reading files, and whatever your host writes with — `apply_patch` on
-> Codex, the edit/write tools on opencode/Claude Code) on real repo paths; (b) the reference's
-> durable page-job queue → the plan persisted to `.openwiki-plan.json` plus one host
-> subagent per page (sequential writing on Codex and default Pi, which have no subagent tool); (c) the reference's
-> prepare/finalize harness → Step 2's `--snapshot` and Step 3b; (d) the reference's Claims
-> submission MCP tools → the `claims-submit` subcommand of the same script, with identical
-> sparse-decision semantics.
+The prompts and shared discipline blocks are this repository's deliverable, edited here directly. Harness adaptations are marked `[adapted]`: (a) DeepAgents' virtual filesystem → your host's shell and file-editing tools (`ls`, `rg`/`grep`, reading files, and whatever your host writes with — `apply_patch` on Codex, the edit/write tools on opencode/Claude Code) on real repo paths; (b) the reference's durable page-job queue → the plan persisted to `.openwiki-plan.json` plus one host subagent per page (sequential writing on Codex and default Pi, which have no subagent tool); (c) the reference's prepare/finalize harness → Step 2's `--snapshot` and Step 3b; (d) the reference's Claims submission MCP tools → the `claims-submit` subcommand of the same script, with identical sparse-decision semantics.
 
 ### Phase 1 — Planning
 
@@ -420,7 +413,7 @@ Use it to produce a compact task-routing map and link to the major domains.`
 
 **[adapted]** If you find an HTML comment starting with "openwiki: broken internal link", repair the href or restore the target page using the reason in the comment, then delete the comment. (Step 3b creates these annotations, so the port owns the repair loop.)
 **[adapted]** If you find an HTML comment starting with "openwiki: mermaid parse failed", repair the syntax using the reason in the comment, restore the ```mermaid fence, and delete the comment. (Step 3b's structural lint creates these; it is a zero-dependency approximation of the reference's full mermaid parser, so also eyeball the rendered diagram in a preview when one is available.)
-**[adapted]** Do not read secrets (.env, keys, credentials) and do not create or edit agent instruction files (AGENTS.md, CLAUDE.md) during the run. (Upstream enforces this in harness tooling the port does not have, so the worker prompt carries it explicitly.)
+**[adapted]** Do not read secrets (.env, keys, credentials) and do not create or edit agent instruction files (AGENTS.md, CLAUDE.md) during the run. (The reference enforces this in harness tooling the port does not have, so the worker prompt carries it explicitly.)
 
 Dispatch: for every page in the Phase 1 plan, launch one subagent briefed with the Phase 2
 worker prompt and that page's plan entry. **Opencode/Claude Code only (plus Pi with a
@@ -466,7 +459,7 @@ Front matter requirements (OKF):
 
 ## Step 3b — Finalize the wiki (deterministic, run AFTER the wiki work)
 
-Upstream does this in harness code (`src/agent/wiki-finalizer.ts`,
+The reference does this in harness code (`src/agent/wiki-finalizer.ts`,
 `src/okf/generated-provenance.ts`, `src/okf/frontmatter.ts`, `src/okf/index-sync.ts`,
 `src/agent/wiki-link-validator.ts`, the mermaid fence validator, and the Claims
 reconciliation store). Here it is one script, in finalize mode — use the Step 2 path:
@@ -527,7 +520,7 @@ bodies and evidence are already current.
 > Git context: *(the Step 1 block)*
 
 **update:**
-> Update the existing OpenWiki documentation for this repository. Inspect openwiki/, identify recent source changes, and refresh only the documentation pages directly affected by those changes. Use the git evidence below when available. Keep edits surgical: do not rewrite accurate sections, do not update source maps or git evidence just to refresh them, and do not make formatting-only changes. If the wiki is already current, do not edit files. openwiki/.last-update.json is rewritten at the end of every run, including no-ops (reference behavior).
+> Update the existing OpenWiki documentation for this repository. Inspect openwiki/, identify recent source changes, and refresh only the documentation pages directly affected by those changes. Use the git evidence below when available. Keep edits surgical: do not rewrite accurate sections, do not update source maps or git evidence just to refresh them, and do not make formatting-only changes. If the wiki is already current, do not edit files. openwiki/.last-update.json is rewritten at the end of every run, including no-ops.
 > Last update metadata: *(contents of .last-update.json, or "No previous OpenWiki update metadata was found.")*
 > Git change summary: *(the Step 1 block)*
 

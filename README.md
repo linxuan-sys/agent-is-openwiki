@@ -14,6 +14,10 @@ A **zero-runtime-dependency documentation-wiki skill** for any shell-based codin
 (Claude Code, Codex, opencode, Pi): it generates and maintains an `openwiki/` wiki for the repository
 you are in. An independently maintained personal project.
 
+The skill ships in two editions — Chinese (`SKILL.md`, the default) and English
+(`skill-en.md`) — so you can edit whichever one you actually read; rename the English file
+to `SKILL.md` and it runs as-is.
+
 A dedicated wiki CLI would own the agent loop, the model client, the page queue, the verification
 server and the visualizer. This project keeps the *method* and drops the *runtime*: the
 procedure becomes a **skill document** the host agent reads and obeys, the deterministic checks become
@@ -45,14 +49,14 @@ Three pieces, each replaceable independently:
 
 | Piece | File | Role |
 | --- | --- | --- |
-| Procedure | `.agents/skills/openwiki/SKILL.md` (Chinese default) + `skill-en.md` (English readable copy) | The agent definition: mode detection, update windows, planner/page prompts, writing discipline |
+| Procedure | `.agents/skills/openwiki/SKILL.md` (Chinese default) + `skill-en.md` (English edition — rename to `SKILL.md` to run it as-is) | The agent definition: mode detection, update windows, planner/page prompts, writing discipline |
 | Gates | `scripts/openwiki-finalize.py` (+ a byte-identical copy inside the skill dir) | Deterministic post-processing: indexes, links, claims ledger, mermaid lint, provenance |
 | Preview | `view/dist/*` served by `scripts/bin.cjs` | Browser graph + markdown reader with live reload |
 
 ### The skill pipeline
 
 The skill is a folder with `SKILL.md`; hosts scan their skills directories at startup and match the
-frontmatter `description` (kept in English for trigger matching) against the user's request. No slash
+frontmatter `description` (written in the edition's own language) against the user's request. No slash
 command is registered — you just ask "build/update the wiki for this repo".
 
 - **Mode detection** — no `openwiki/` yet → *init*; it exists → *update*.
@@ -219,6 +223,9 @@ modifications are MIT as well.
 **零运行时依赖的文档 wiki 技能**，面向任何 shell 系编程智能体（Claude Code、Codex、opencode、Pi）：
 为你所在的仓库生成并维护 `openwiki/` wiki。独立维护的个人项目。
 
+技能提供中文（`SKILL.md`，默认）与英文（`skill-en.md`）两版，你可以直接修改自己读得懂的那一份；
+把英文版改名为 `SKILL.md` 即可原样使用。
+
 专用 wiki CLI 会自己持有智能体循环、模型客户端、页面队列、校验服务器和可视化器。
 本项目保留**方法**、丢掉**运行时**：规程变成宿主智能体阅读并遵守的**技能文档**，确定性检查变成
 **一个 Python 脚本**（只用标准库，含 `sqlite3`），浏览器预览变成**预构建好的小静态服务器**。
@@ -246,14 +253,14 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 
 | 部件 | 文件 | 职责 |
 | --- | --- | --- |
-| 规程 | `.agents/skills/openwiki/SKILL.md`（中文默认）+ `skill-en.md`（英文可读版） | 智能体定义：模式判定、更新窗、planner/page 提示词、写作纪律 |
+| 规程 | `.agents/skills/openwiki/SKILL.md`（中文默认）+ `skill-en.md`（英文版，改名为 `SKILL.md` 即可直接使用） | 智能体定义：模式判定、更新窗、planner/page 提示词、写作纪律 |
 | 闸 | `scripts/openwiki-finalize.py`（技能目录内有一份字节相同的 twin） | 确定性收尾：索引、链接、claims 账本、mermaid lint、出处 |
 | 预览 | `view/dist/*`，由 `scripts/bin.cjs` serve | 浏览器图谱 + markdown 阅读 + 实时刷新 |
 
 ### 技能流水线
 
 技能就是一个带 `SKILL.md` 的文件夹；宿主启动时扫描技能目录，用 frontmatter 的 `description`
-（保留英文以利触发匹配）匹配用户请求。不注册斜杠命令——直接说"给这个仓库建/更新 wiki"。
+（与正文同语言）匹配用户请求。不注册斜杠命令——直接说"给这个仓库建/更新 wiki"。
 
 - **模式判定**——还没有 `openwiki/` → *init*；已有 → *update*。
 - **Step 0 空转检查（仅 update）**——读 `openwiki/.last-update.json`；`gitHead` 等于当前 `HEAD` 且所有
