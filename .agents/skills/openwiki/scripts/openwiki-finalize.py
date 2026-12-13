@@ -297,6 +297,20 @@ def write_text_or_skip(path, content):
         return False
 
 
+def _subdirs(directory):
+    """Real (non-symlinked) subdirectories, sorted, unreadable ones skipped."""
+    try:
+        children = sorted(directory.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return
+    for child in children:
+        try:
+            if child.is_dir() and not child.is_symlink():
+                yield child
+        except OSError:
+            continue
+
+
 def _iter_dirs(root):
     """Yield root and every subdirectory beneath it, never descending into a
     symlinked directory.
@@ -309,17 +323,9 @@ def _iter_dirs(root):
     symlinks, and none of them are ever traversed.
     """
     yield root
-    try:
-        children = sorted(root.iterdir(), key=lambda p: p.name)
-    except OSError:
-        return
     patterns = _ignore_patterns(root)
-    for child in children:
-        try:
-            is_real_dir = child.is_dir() and not child.is_symlink()
-        except OSError:
-            continue
-        if (is_real_dir and child.name not in EXCLUDED_DIRS
+    for child in _subdirs(root):
+        if (child.name not in EXCLUDED_DIRS
                 and not _ignore_hit(child, root, patterns)):
             yield from _iter_dirs(child)
 
@@ -351,14 +357,21 @@ def _pages(wiki):
             yield path, text
 
 
-def pass_frontmatter(wiki):
-    """Backfill OKF front matter. Returns the list of changed paths."""
+def _rewrite_pages(wiki, transform):
+    """Apply transform(path, text) -> text to every page. Returns changed
+    paths, writing only what actually changed."""
     changed = []
     for path, text in _pages(wiki):
-        updated = ensure_frontmatter(text, path.stem.replace("-", " ").title())
+        updated = transform(path, text)
         if updated != text and write_text_or_skip(path, updated):
             changed.append(str(path))
     return changed
+
+
+def pass_frontmatter(wiki):
+    """Backfill OKF front matter. Returns the list of changed paths."""
+    return _rewrite_pages(wiki, lambda path, text: ensure_frontmatter(
+        text, path.stem.replace("-", " ").title()))
 
 
 ROOT_INDEX_FRONTMATTER = '---\nokf_version: "0.2"\n---\n\n'
@@ -525,17 +538,7 @@ def report_excluded_dirs(wiki):
     while stack:
         directory = stack.pop()
         at_root = directory.resolve() == root
-        try:
-            children = sorted(directory.iterdir(), key=lambda p: p.name)
-        except OSError:
-            continue
-        for child in children:
-            try:
-                is_real_dir = child.is_dir() and not child.is_symlink()
-            except OSError:
-                continue
-            if not is_real_dir:
-                continue
+        for child in _subdirs(directory):
             if child.name in EXCLUDED_DIRS:
                 if not at_root and _has_real_markdown(child, wiki):
                     warnings.append(
@@ -634,11 +637,7 @@ def _is_internal(href):
 
 def pass_links(wiki):
     """Annotate broken relative links and anchors. Returns changed paths."""
-    changed = []
-    for path in markdown_files(wiki):
-        original = read_text_or_none(path)
-        if original is None:
-            continue
+    def annotate(path, original):
         # Split frontmatter from body so we only process body links, and so
         # marker stripping never has to reason about the front matter block.
         fm_text, original_body = split_frontmatter(original)
@@ -695,7 +694,7 @@ def pass_links(wiki):
         # A file with nothing to say is left completely alone. Normalizing it
         # would count as a change and break the no-op contract.
         if not found_problem and not had_markers:
-            continue
+            return original
 
         # Reconstruct with proper line ending handling (preserve LF vs CRLF)
         updated_body = "\n".join(out_lines)
@@ -705,13 +704,10 @@ def pass_links(wiki):
                 newline = "\r\n"
             else:
                 newline = "\n"
-            updated = f"---{newline}{fm_text}---{newline}{updated_body}"
-        else:
-            updated = updated_body
+            return f"---{newline}{fm_text}---{newline}{updated_body}"
+        return updated_body
 
-        if updated != original and write_text_or_skip(path, updated):
-            changed.append(str(path))
-    return changed
+    return _rewrite_pages(wiki, annotate)
 
 
 MERMAID_MARKER_PREFIX = "openwiki: mermaid parse failed"
@@ -887,11 +883,7 @@ def pass_mermaid(wiki):
     """Degrade unparseable mermaid fences to text, annotating why. Returns
     changed paths. A fence already carrying the marker is left for the worker
     that owns it, so a second run is a byte-identical no-op."""
-    changed = []
-    for path in markdown_files(wiki):
-        text = read_text_or_none(path)
-        if text is None:
-            continue
+    def degrade(_path, text):
         fm_text, body = split_frontmatter(text)
         lines = body.split("\n")
         replace = {}
@@ -910,16 +902,15 @@ def pass_mermaid(wiki):
                 insert[open_idx] = "%s<!-- %s: %s -->%s" % (
                     indent, MERMAID_MARKER_PREFIX, reason, cr)
         if not replace:
-            continue
+            return text
         out = []
         for i, line in enumerate(lines):
             if i in insert:
                 out.append(insert[i])
             out.append(replace.get(i, line))
-        updated = _rebuild(fm_text, "\n".join(out))
-        if updated != text and write_text_or_skip(path, updated):
-            changed.append(str(path))
-    return changed
+        return _rebuild(fm_text, "\n".join(out))
+
+    return _rewrite_pages(wiki, degrade)
 
 
 STATE_FILENAME = ".openwiki-run.json"
@@ -1023,13 +1014,18 @@ def set_generated_event(text, by, at):
     return _render_fields(newline, out, body)
 
 
-def remove_field(text, key):
-    """Drop every top-level `key:` line from the front matter block."""
+def _filter_fields(text, keep):
+    """Rebuild the front matter block keeping only the lines `keep` accepts."""
     parts = _split_fields(text)
     if parts is None:
         return text
     newline, lines, body = parts
-    return _render_fields(newline, [l for l in lines if not _is_key_line(l, key)], body)
+    return _render_fields(newline, [l for l in lines if keep(l)], body)
+
+
+def remove_field(text, key):
+    """Drop every top-level `key:` line from the front matter block."""
+    return _filter_fields(text, lambda line: not _is_key_line(line, key))
 
 
 def canonicalize_terminal(text):
@@ -1054,20 +1050,14 @@ def repair_frontmatter(text):
     """Minimal OKF repair: drop an unparseable `generated` line and empty
     optional scalars. `openwiki_translation_pending` — a code-managed marker —
     is never touched."""
-    parts = _split_fields(text)
-    if parts is None:
-        return text
-    newline, lines, body = parts
-    out = []
-    for line in lines:
+    def keep(line):
         key = line.split(":", 1)[0].strip() if ":" in line else None
         if key == "generated" and not _GENERATED_RE.match(line):
-            continue
-        if (key in ("title", "description", "resource")
-                and not line.split(":", 1)[1].strip()):
-            continue
-        out.append(line)
-    return _render_fields(newline, out, body)
+            return False
+        return not (key in ("title", "description", "resource")
+                    and not line.split(":", 1)[1].strip())
+
+    return _filter_fields(text, keep)
 
 
 def body_hash(text):
@@ -1145,6 +1135,17 @@ def page_id_for(path, wiki):
     """Ledger key for a page: relative path without .md, '/' turned into '__'."""
     return path.relative_to(wiki).with_suffix("").as_posix().replace(
         "_", "_u").replace("/", "__")
+
+
+def _open_claims(wiki, warn=False):
+    """The claims ledger handle, or None. `warn` reports a ledger that exists
+    but will not open: no claims were checked, which is not the same as none
+    failing."""
+    db = _connect_claims(wiki)
+    if db is None and warn and claims_db_path(wiki).is_file():
+        print("openwiki-finalize: claims ledger unreadable (%s); claim check skipped"
+              % claims_db_path(wiki))
+    return db
 
 
 def _connect_claims(wiki, create=False):
@@ -1240,7 +1241,7 @@ def refresh_source_hashes(wiki):
     missing evidence, which is the honest answer, rather than recording a
     hash that would make the claim look verified.
     """
-    db = _connect_claims(wiki)
+    db = _open_claims(wiki)
     if db is None:
         return 0
     root = wiki.resolve().parent
@@ -1346,64 +1347,53 @@ def pass_claims(wiki):
     """Reconcile every claim's evidence against source_hashes. Returns changed
     paths (wiki pages and the ledger). No database means no gate at all, so a
     repository that never adopted claims is byte-identical to before."""
-    db = _connect_claims(wiki)
+    db = _open_claims(wiki, warn=True)
     if db is None:
-        if claims_db_path(wiki).is_file():
-            # 账本在但打不开：这一次没有核对任何命题，说清楚，别让它看起来像
-            # "核对过、零问题"。
-            print("openwiki-finalize: claims ledger unreadable (%s); claim check skipped"
-                  % claims_db_path(wiki))
         return []
     root = wiki.resolve().parent
     source_hashes = read_source_hashes(db)
     line_counts = {}
     changed = []
+    def reconcile(path, text):
+        page_id = page_id_for(path, wiki)
+        rows = db.execute(
+            "SELECT id, evidence, status FROM claims WHERE page_id = ? "
+            "ORDER BY id", (page_id,)).fetchall()
+        if not rows:
+            return text
+        fm_text, body = split_frontmatter(text)
+        stale = []
+        restore = []
+        updates = []
+        for cid, raw, status in rows:
+            # The ledger key stays the raw id; only marker text and its
+            # regex use the comment-safe spelling, so an id containing
+            # whitespace or '-->' still updates its own row.
+            safe = _comment_safe(cid)
+            reasons, unverifiable = _claim_problems(
+                _evidence_list(raw), root, source_hashes, line_counts)
+            if reasons:
+                if status != "stale":
+                    updates.append(("stale", page_id, cid))
+                stale.append((safe, "; ".join(reasons)))
+            elif not unverifiable:
+                # 标记归 gate 所有：即使 claim 已被 claims-submit 提前改回
+                # current，残留的标记也要在这里清掉，否则它会永远留在页上。
+                if status == "stale":
+                    updates.append(("current", page_id, cid))
+                restore.append(safe)
+        new_body = _sync_stale_markers(
+            body, stale, restore, "\r\n" if "\r\n" in body else "\n")
+        if updates:
+            db.executemany(
+                "UPDATE claims SET status = ? WHERE page_id = ? AND id = ?",
+                updates)
+            db.commit()
+            changed.append(str(claims_db_path(wiki)))
+        return _rebuild(fm_text, new_body) if new_body != body else text
+
     try:
-        for path in markdown_files(wiki):
-            if path.name in RESERVED:
-                continue
-            page_id = page_id_for(path, wiki)
-            rows = db.execute(
-                "SELECT id, evidence, status FROM claims WHERE page_id = ? "
-                "ORDER BY id", (page_id,)).fetchall()
-            if not rows:
-                continue
-            text = read_text_or_none(path)
-            if text is None:
-                continue
-            fm_text, body = split_frontmatter(text)
-            stale = []
-            restore = []
-            updates = []
-            for cid, raw, status in rows:
-                # The ledger key stays the raw id; only marker text and its
-                # regex use the comment-safe spelling, so an id containing
-                # whitespace or '-->' still updates its own row.
-                safe = _comment_safe(cid)
-                reasons, unverifiable = _claim_problems(
-                    _evidence_list(raw), root, source_hashes, line_counts)
-                if reasons:
-                    if status != "stale":
-                        updates.append(("stale", page_id, cid))
-                    stale.append((safe, "; ".join(reasons)))
-                elif not unverifiable:
-                    # 标记归 gate 所有：即使 claim 已被 claims-submit 提前改回
-                    # current，残留的标记也要在这里清掉，否则它会永远留在页上。
-                    if status == "stale":
-                        updates.append(("current", page_id, cid))
-                    restore.append(safe)
-            new_body = _sync_stale_markers(
-                body, stale, restore, "\r\n" if "\r\n" in body else "\n")
-            if new_body != body:
-                updated = _rebuild(fm_text, new_body)
-                if updated != text and write_text_or_skip(path, updated):
-                    changed.append(str(path))
-            if updates:
-                db.executemany(
-                    "UPDATE claims SET status = ? WHERE page_id = ? AND id = ?",
-                    updates)
-                db.commit()
-                changed.append(str(claims_db_path(wiki)))
+        changed.extend(_rewrite_pages(wiki, reconcile))
     except sqlite3.Error as exc:
         print("openwiki-finalize: claims pass skipped (%s)" % exc.__class__.__name__)
     finally:
@@ -1544,7 +1534,7 @@ def claims_submit_main(argv):
 def print_issues(wiki):
     """CLI --issues: every claim that is not current, for the planner prompt."""
     rows = []
-    db = _connect_claims(wiki)
+    db = _open_claims(wiki)
     if db is not None:
         try:
             rows = db.execute(
