@@ -91,6 +91,81 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 
 脚本绝不让文档运行失败：内部出错打印 `skipped after error` 并 exit 0。
 
+### 一次运行，从头到尾（图解）
+
+上面两节讲的是部件，这一节讲顺序。每一步的编号与 `SKILL.md` 里的步骤一一对应。
+
+**1. 整条链路** —— 五段接力，宿主只负责把技能放进上下文、把脚本当命令跑：
+
+![1. 整条链路](docs/diagrams/01-pipeline.png)
+
+**2. 安装** —— 五个目标，一份技能；装的是链接和一条会话通知，不是程序：
+
+![2. 安装](docs/diagrams/02-install.png)
+
+`other` 写共享的 `~/.agents/skills`，其余宿主只写自己的私有目录。目标位置已有别人的扩展或插件时，
+安装拒绝改写。
+
+**3. 触发** —— 没有定时器、没有守护进程，只有人在会话里要求：
+
+![3. 触发](docs/diagrams/03-route.png)
+
+**4. 第 0 步空转检查** —— 只问"这趟值得跑吗"，四个输入合成一个判断：
+
+![4. 第 0 步空转检查](docs/diagrams/04-step0.png)
+
+剔除靠提示词执行，脚本不参与：漏读的后果只是白跑一次，写坏文件的路被路径排除堵死。
+
+**5. 第 1 步变更窗口** —— 把"哪儿变了"整理成规划者能直接用的清单：
+
+![5. 第 1 步变更窗口](docs/diagrams/05-window.png)
+
+窗口外的页一律不碰；`.openwikiignore` 命中的路径连读都不读。
+
+**6. 第 2 步快照（滚动基线）** —— 哈希不是"本轮开始时的样子"，而是"上一轮收尾时的样子"：
+
+![6. 第 2 步快照（滚动基线）](docs/diagrams/06-snapshot.png)
+
+基线滚动而不是覆盖，是因为覆盖会让"上次收尾之后有人手改了页面"永远看不见，收尾再把他的手改当成自己
+写的重盖一次戳。
+
+**7. 第 3 步页面工作** —— 唯一写正文的步骤；规划在前，写作按页推进，写完一页就报账：
+
+![7. 第 3 步页面工作](docs/diagrams/07-pagework.png)
+
+出处写成 `repo://path#L10-L20`；行号漂了会被判过期，而不是静默留着。中断时计划留在
+`.openwiki-plan.json`，下次接着跑。
+
+**8. 收尾：六个 pass，顺序不能换** —— `openwiki-finalize.py <wiki> --actor "<model>"`：
+
+![8. 收尾：六个 pass，顺序不能换](docs/diagrams/08-finalize.png)
+
+顺序的四个理由：
+
+- `indexes` 必须在 `links` 之前，否则新写的目录页没机会被校验；
+- `links` 在 `provenance` 之前，坏链注释不会拿不到时间戳；
+- `provenance` 必须最后 —— 它按"与本轮起点相比有没有变"决定盖不盖，前面任何一个 pass 改了正文都要算进
+  这一轮；
+- 写回基线在 `provenance` 之后，否则本轮改动会被当成"本来就存在"。
+
+**9. 三个状态文件** —— 都在仓库根、都不进 git，是这台机器上的运行状态而不是文档：
+
+![9. 三个状态文件](docs/diagrams/09-state.png)
+
+| 文件 | 内容 | 谁写 | 丢了会怎样 |
+| --- | --- | --- | --- |
+| `.openwiki-run.json` | 每页正文哈希、源文件哈希、基线格式版本 | `--snapshot` 与收尾 | 这次全量重盖戳，不丢内容 |
+| `.openwiki-plan.json` | 中断时的半截计划 | Step 3 | 下次从头规划，白花一次 |
+| `.openwiki-claims.db` | 引用账 + 源文件指纹账 | `claims-submit` 与收尾 | 跳过过期检查，页面照常 |
+
+**10. 手写区边界** —— 生成侧对手写区只读不写，可达性靠两处固定入口加双向正文链接：
+
+![10. 手写区边界](docs/diagrams/10-authored.png)
+
+**11. 中断与恢复** —— 允许失败的地方只有"跳过某个文件并说一句"，不允许让整次运行崩掉：
+
+![11. 中断与恢复](docs/diagrams/11-recovery.png)
+
 ### 预览
 
 `wiki view [wiki-dir] [--port n] [--no-open]`——对任意 OpenWiki 风格 markdown 树起静态服务器（目录
@@ -157,6 +232,33 @@ wiki install claude                  # claude | pi | codex | opencode | other
 不覆盖：个人知识 wiki 及其连接器（邮件/X/B 站/…）、交互式 chat/TUI、MCP 服务器、installer/集成矩阵、
 断点续跑。那些属于专用运行时，不属于本项目分发的方法。
 
+## 迭代与测试记录
+
+这一版不是一次写完的，是一条反复修补的线。数字可复算：
+
+| 项目 | 数字 | 说明 |
+| --- | --- | --- |
+| 自动实验轮次 | 16 次 | `.auto/log.jsonl`：保留 14、丢弃 1、待检失败 1 |
+| 冗余指标 | 重复组 15 → 11 | 收尾脚本的函数重复与行数收敛（1323 → 1306 行） |
+| 提交 | 33 条 | 2026-12-10 起的修复与收束 |
+| 单元测试 | 192 项 | `scripts/test_finalize.py` |
+| 安装测试 | 10 项 | `scripts/test_install.py` |
+| 端到端验收 | 3 轮 | 临时仓库矩阵 12 → 15 → 全绿 |
+| 版本 | 0.9.16 → 0.9.33 | 每次行为变化都升版本，否则 `npm update` 报"已是最新" |
+
+迭代里真正抓到的缺陷，按后果从重到轻：
+
+| 缺陷 | 后果 | 修法 |
+| --- | --- | --- |
+| init 后没有基线，一次运行一页都盖不上戳 | 文档永远没有新鲜度 | `--snapshot` 在目录不存在时写空基线 |
+| Step 0 只看 `status`，忽略仓库根三个状态文件 | 用户仓库里每次都被判"有改动" | 豁免清单补路径，变更摘要同样剔除 |
+| 收尾给页面盖戳按"有基线"而非"变没变" | 没改的页被反复重盖 | 基线改成滚动，只盖真改过的 |
+| 状态文件直接覆写 | 断电留下半个 JSON，之后永远没有基线 | 临时文件写完后 `os.replace` |
+| install 覆盖别人已有的 pi 扩展 / opencode 插件 | 装一次毁一次 | 认领检查，非自己写的一律拒绝 |
+| uninstall 留下 `{"SessionStart": []}` | 宿主每次会话报一个空钩子 | 摘完就清空键 |
+| 引用行号漂移后静默保留 | 文档说的位置早就不是那句话 | 判 stale 并在 `--issues` 里列出来 |
+| 手写区建了却没有入口 | 术语表和决策没人找得到 | 根索引两条固定入口 + 正文双向链接 |
+
 ## 仓库布局
 
 ```
@@ -165,6 +267,7 @@ wiki install claude                  # claude | pi | codex | opencode | other
 scripts/                   bin.cjs（wiki 入口）、install.cjs、hooks/wiki-context.cjs、
                            openwiki-finalize.py、test_finalize.py
 view/                      预览的 TypeScript 源码（prepublishOnly 构建进 view/dist）
+docs/                      README 插图；docs/diagrams/render.py 是图源与渲染脚本
 openwiki/                  本仓库自己生成的 wiki（自文档）
 ```
 
@@ -173,12 +276,16 @@ openwiki/                  本仓库自己生成的 wiki（自文档）
 ```bash
 pnpm install                 # 仅开发期：typescript + @types/node（不进包）
 pnpm run build               # tsc 编译 view 服务端 + 客户端、拷样式
-pnpm test                    # python3 scripts/test_finalize.py（177 测试）
+pnpm test                    # python3 scripts/test_finalize.py（192 项）+ test_install.py（10 项）
 npm pack --dry-run           # 检查 shipping 文件清单
 npm publish                  # prepublishOnly 先重建 view/dist
 ```
 
 本仓库的提示词即交付物，直接在这里编辑。
+
+README 的插图不是手画的二进制：图源和渲染脚本都在 `docs/diagrams/render.py`，改完重跑
+`python3 docs/diagrams/render.py`（需要 graphviz 的 `dot`、matplotlib、Noto Sans CJK）就会
+原地更新 `docs/diagrams/*.png`。
 
 ## 许可证
 
