@@ -48,7 +48,8 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 
 - **模式判定**——还没有 `openwiki/` → *init*；已有 → *update*。
 - **Step 0 空转检查（仅 update）**——读 `openwiki/.last-update.json`；`gitHead` 等于当前 `HEAD` 且所有
-  改动路径都在 `openwiki/` 下 → 不花模型回合直接停。
+  改动路径都在 `openwiki/` 下或属于豁免路径（`glossary.md`、`decisions/`、`experience/`、
+  三个根状态文件 `.openwiki-*.json` / `.openwiki-claims.db`）→ 不花模型回合直接停。
 - **Step 1 git 证据**——`git rev-parse HEAD`、`git status --short --untracked-files=all`、
   `git diff --name-only <gitHead>..HEAD`。它们定义**更新窗**：只重规划源文件变了的页。不是 git 仓库 →
   `git init -q`（只创建，绝不暂存、绝不提交）；连 git 二进制都没有 → 停下说明。

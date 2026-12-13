@@ -50,8 +50,8 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 ```
 
 **全部**满足时跳过模型工作：
-- `status --short` 在去掉路径为 `openwiki/.last-update.json`、位于 `openwiki/experience/` 或 `openwiki/decisions/` 下、或就是 `openwiki/glossary.md` 的行后为空（**[adapted]** —— experience 子树由 observe 模式积累，glossary.md 与 decisions/ 由 `openwiki-terms` 技能或人手写，都不是从仓库证据推导的，所以它们的未提交改动不构成跑模型的理由；参考实现没有这些，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
-- HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下。
+- `status --short` 在去掉路径为 `openwiki/.last-update.json`、位于 `openwiki/experience/` 或 `openwiki/decisions/` 下、就是 `openwiki/glossary.md`、或仓库根状态文件 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db` 的行后为空（**[adapted]** —— experience 子树由 observe 模式积累，glossary.md 与 decisions/ 由 `openwiki-terms` 技能或人手写，都不是从仓库证据推导的，所以它们的未提交改动不构成跑模型的理由；三个根状态文件由 finalize 与规划器自己读写，仓库若没把它们写进 `.gitignore` 就会长期未跟踪，不豁免则空转检查永远不触发；参考实现没有这些，故 `getUpdateNoopStatus` 只豁免它自己的元数据文件）；
+- HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下或属于上一条的豁免路径（仓库根三个状态文件；`.gitignore` 没列它们的仓库会把它们提交进来，那样首次提交后的下一次运行会被冤枉成“有变更”）。
 
 若跳过：刷新运行时间戳，让新鲜度检查反映真实的最后一次运行（参考实现行为 —— 空转更新也算 OpenWiki 跑过），报告"wiki already current — no repository changes since `<gitHead>`"，然后停。刷新用：
 
@@ -84,7 +84,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # update with a gitHead only
 
 若工作目录不是 git 仓库，用 `git init -q` 建一个，别的什么都不做：绝不暂存、绝不提交——暂存和提交属于用户，与参考实现完全一致。首跑因此不记 `gitHead`（未出生的 HEAD）；用户自己提交后的下一次运行建立基线，增量更新从那时起生效。绝不退回时间戳猜测。若 `git` 二进制本身不可用，停下告诉用户，而不是在没有基线的情况下写 wiki。
 
-把 assembled 输出保留为 Step 3 规划者引用的 **Git 变更摘要**。组装时先删掉这四类路径：`openwiki/.last-update.json`（每次运行都会改写的元数据）、`openwiki/glossary.md`、`openwiki/decisions/` 下、`openwiki/experience/` 下——它们都不是待生成的文档，留在摘要里只会让规划者误以为要去动它们。
+把 assembled 输出保留为 Step 3 规划者引用的 **Git 变更摘要**。组装时先删掉这五类路径：`openwiki/.last-update.json`（每次运行都会改写的元数据）、`openwiki/glossary.md`、`openwiki/decisions/` 下、`openwiki/experience/` 下、以及仓库根的 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db`（工具自己的状态）——它们都不是待生成的文档，留在摘要里只会让规划者误以为要去动它们。
 
 **[adapted] 输出语言解析**（参考实现 `--language` / `OPENWIKI_LANGUAGE`）：`{LANGUAGE}` = 用户为本次运行明确请求的语言，否则用户对话所用的语言（他们的日常语言——默认值），否则 `openwiki/.last-update.json` 的 `language` 字段，否则 `en`。任何合法 BCP-47 标签都行（`zh`、`ja`、`pt-BR`…）。解析值在 Step 4 写回 `.last-update.json`，供后续运行继承。
 
@@ -343,6 +343,8 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
   "status": "complete"
 }
 ```
+
+若仓库的 `.gitignore` 没列出三个根状态文件（`.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`），在最终消息里建议用户加上——别自己改他们的 `.gitignore`。
 
 `updatedAt` 与 `gitHead` 从 shell 取（`date -u +%Y-%m-%dT%H:%M:%S.000Z`、`git rev-parse HEAD`），不要猜。**每次**完成的运行都写该文件，包括空转。完成的运行后删除 `.openwiki-plan.json`。
 

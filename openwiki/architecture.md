@@ -71,10 +71,14 @@ python 脚本的 `claims-submit` 子命令，稀疏决策语义完全一致。
 `getUpdateNoopStatus` / `shouldCheckUpdateNoop`：当没有相关变更时跳过模型工作。读取
 `openwiki/.last-update.json`；若其中有 `gitHead`，则**同时**满足以下两条才跳过本次运行：
 - `git status --short` 在去掉 `openwiki/.last-update.json` 自身、`openwiki/glossary.md`、
-  `openwiki/decisions/` 之下以及 `openwiki/experience/` 之下的行后为空 —— 体验子树由
-  observe 模式累积，`glossary.md` 与 `decisions/` 由 [`openwiki-terms`](glossary-and-decisions.md)
-  技能或人手写，三者都不是派生自仓库证据，因此它们的未提交改动不构成运行的理由；
-- `HEAD == gitHead`，**或** `gitHead..HEAD` 中的每条路径都在 `openwiki/` 之下。
+  `openwiki/decisions/` 之下、`openwiki/experience/` 之下，以及仓库根的 `.openwiki-run.json`、
+  `.openwiki-plan.json`、`.openwiki-claims.db` 之后为空 —— 体验子树由 observe 模式累积，
+  `glossary.md` 与 `decisions/` 由 [`openwiki-terms`](glossary-and-decisions.md) 技能或人手写，
+  三者都不是派生自仓库证据；三个根状态文件是工具自己的，仓库设不设 `.gitignore` 都不该由它们
+  触发一次运行（否则空转检查在未忽略它们的仓库里永远失效）；
+- `HEAD == gitHead`，**或** `gitHead..HEAD` 中的每条路径都在 `openwiki/` 之下或属于上面那组
+  豁免路径（仓库根三个状态文件）—— 没把它们写进 `.gitignore` 的仓库会把它们一起提交，
+  不豁免的话首次提交后的下一次运行会被误判成有变更。
 
 没有记录 `gitHead` 时，跳过此检查，运行继续。当检查跳过运行时，本次运行仍会刷新
 `.last-update.json` 里的 `updatedAt`（参考实现的行为 —— 一次空转 update 依然意味着
@@ -185,7 +189,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.27
+openwiki-finalize: version 0.9.28
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
