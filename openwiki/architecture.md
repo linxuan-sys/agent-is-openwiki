@@ -191,7 +191,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.30
+openwiki-finalize: version 0.9.31
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
@@ -292,6 +292,27 @@ codex exec --sandbox workspace-write --ask-for-approval never "run the openwiki 
 加三个根状态文件（`.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`）
 的写入 —— `AGENTS.md` / `CLAUDE.md` 被有意排除，因为 worker 提示词已经在正常运行期间
 禁止写它们。
+
+## 与上游参考实现的刻意差异
+
+上游是 TypeScript 单仓库（`langchain-ai/openwiki`）。本包是智能体技能，没有自己的运行时，
+所以有些契约必须换一种实现，而不是照抄。下列差异是刻意的，改动前先读这一节：
+
+| 差异 | 上游做法 | 本包做法 | 原因 |
+|---|---|---|---|
+| 手写区 | 无 | `experience/`、`decisions/`、`glossary.md` 不生成、不迁移、不进索引、不算证据 | 这些内容不是从仓库证据推导的，模型重写只会毁掉人写的东西 |
+| 读取边界 | 无 | `.openwikiignore`，规划与收尾都遵守 | 大型生成物、vendor 目录不该进 wiki，也不该被回填 front matter |
+| Claims | 投影到 front matter `verified`/`sources`，durable 事件比对 | sqlite 账本 `.openwiki-claims.db` + 页尾 HTML 注释 | 页正文是给人看的；把核对状态写进正文会污染 diff |
+| 运行状态 | `openwiki/.run.json`，zod strict，含 runId/phase/plan/快照 | 仓库根 `.openwiki-run.json`，扁平数组；坏基线重建而不是拒绝 | 断点续跑的价值低于"一次坏状态把 wiki 永久卡死"的风险 |
+| mermaid 校验 | 真实 mermaid 解析器（需要 JS 运行时） | 结构 lint：类型白名单、括号平衡、悬空边、sequence 箭头 | 技能里没有 JS 运行时；lint 只降级明显坏掉的围栏，宁可漏判也不误降级 |
+| 索引形态 | `# Files` / `# Directories` 分组，目录恒列，文件带 description | 单列表，目录里要有真实页面才列，不渲染 description | 目录条目指向不存在的页面比缺一行更糟 |
+| 失败语义 | fail-closed：状态损坏、写失败都中断 | fail-soft：读/写失败打印跳过，顶层异常 exit 0 | 文档运行不该因为一页只读文件而整体失败；代价是异常会藏在输出里 |
+| 断链标记 | 插在失败行之前，带修复指引 | 插在失败行之后，文案更短；strip 只处理围栏外 | 标记是幂等契约的一部分，位置改变会重写每一页 |
+| 空 actor | 抛错 | 回退 `openwiki-cc` | 戳必须点名生产者，但不该让一次运行因为参数缺失而白跑 |
+
+已经对齐上游、不再算差异的部分：链接判定（图片与行内代码不校验、同文件 `#锚点` 校验、
+`#L10-L20` 行锚点跳过、仓库根绝对链接判错、`../` 钳制在仓库根内、锚点 slug 保留组合标记）、
+front matter 只派生 `type` 与 `title`（不猜 description）、收尾不迁移 front matter。
 
 ## 相关页面
 
