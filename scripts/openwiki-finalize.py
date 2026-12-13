@@ -408,6 +408,12 @@ def _encode_href(name):
     return "".join("%%%02X" % ord(c) if c in _HREF_UNSAFE else c for c in name)
 
 
+def _dir_entry(child):
+    """One index entry for a subdirectory: its generated index plus a label."""
+    return ("%s/index.md" % _encode_href(child.name),
+            child.name.replace("-", " ").title())
+
+
 def render_index(directory, wiki):
     """Render a directory index. Deterministic: entries are sorted by href."""
     is_root = directory.resolve() == wiki.resolve()
@@ -436,16 +442,10 @@ def render_index(directory, wiki):
                 if (is_root
                         and (child / "index.md").is_file()
                         and _has_real_markdown(child, wiki)):
-                    entries.append((
-                        "%s/index.md" % _encode_href(child.name),
-                        child.name.replace("-", " ").title(),
-                    ))
+                    entries.append(_dir_entry(child))
                 continue
             if _has_real_markdown(child, wiki):
-                entries.append((
-                    "%s/index.md" % _encode_href(child.name),
-                    child.name.replace("-", " ").title(),
-                ))
+                entries.append(_dir_entry(child))
         # The excluded page earns no index entry on purpose, unlike an excluded
         # directory: it is a single authored file, the session notice names its
         # path, and the view graph reads the disk, so it stays reachable without
@@ -455,7 +455,6 @@ def render_index(directory, wiki):
                 and not _excluded_page(child, wiki):
             entries.append((_encode_href(child.name), index_label(child)))
 
-    is_root = directory.resolve() == wiki.resolve()
     title = "OpenWiki" if is_root else directory.name.replace("-", " ").title()
     lines = ["# %s" % title, ""]
     lines += ["- [%s](%s)" % (_escape_label(label), href)
