@@ -143,7 +143,9 @@ python3 <the path from the previous command> --snapshot openwiki
 `.openwiki-run.json` —— 每个概念页的正文哈希加它当前的 `generated` 事件，即**滚动基线**：
 上一次收尾写回的哈希就是本轮起点。基线已存在时快照**不覆盖**它（覆盖会抹掉上次运行之后的
 手工改动，收尾就再也看不见），只回填 front matter 与刷新源哈希；只有基线缺失时才建立它
-（init 的第一步，wiki 目录还不存在时写一份空基线）。
+（init 的第一步，wiki 目录还不存在时写一份空基线）。**基线存在但读不出来**（手改坏 JSON、
+写到一半断电）时快照直接重建并打印 `baseline unreadable (...), rebuilt` —— 留着坏文件会让
+收尾永远"没有基线"、一页都不盖章，还一路报成功。
 
 **[adapted] Claims 预检。** 参考实现把 Claims 放在持久的服务端存储里，并把过期的暴露给规划者。这里存储是仓库根的 `.openwiki-claims.db`（sqlite3，python 标准库），预检是一条命令：
 
@@ -151,7 +153,9 @@ python3 <the path from the previous command> --snapshot openwiki
 python3 <the Step 2 path> --issues
 ```
 
-把它的输出保留为 Phase 1 提示用的 **Claims requiring attention** 清单。
+把它的输出保留为 Phase 1 提示用的 **Claims requiring attention** 清单。账本存在但打不开时
+（手改坏、写到一半断电），收尾会打印 `claims ledger unreadable (...); claim check skipped`
+—— 那次一页都没核对，别把它当成「核对过、零问题」。
 
 ## Step 3 — 系统提示（作为这个智能体行动）
 
@@ -322,7 +326,7 @@ python3 <the Step 2 path> openwiki --actor <the model you are running as>
 `timestamp`；未变的页保留（或恢复）先前盖章。最后它把本轮结束时的正文哈希**写回**
 `.openwiki-run.json`，让下一次运行从这里起算。总是 exit 0，绝不删内容。
 
-**没有基线就不盖戳。** `.openwiki-run.json` 缺失时（例如只跑了收尾而没先跑 Step 2），provenance 整段跳过并打印 `openwiki-finalize: provenance skipped — no snapshot state`，一个 front matter 字段都不写 —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at` 刷成当前时间。滚动基线让顺序不再敏感：改完直接收尾、或收尾前又跑了一次快照，都能看见改动并盖戳；
+**没有基线就不盖戳。** `.openwiki-run.json` 缺失时（例如只跑了收尾而没先跑 Step 2），provenance 整段跳过并打印 `openwiki-finalize: provenance skipped — no snapshot state`，一个 front matter 字段都不写（文件在但读不出来时换报 `baseline unreadable (...); pages left unstamped`，提示重跑快照重建） —— 没有基线就没有证据说哪页变了，猜等于把每页的 `generated.at` 刷成当前时间。滚动基线让顺序不再敏感：改完直接收尾、或收尾前又跑了一次快照，都能看见改动并盖戳；
 重复收尾是零改动的空转。唯一需要顺序的是**第一次**运行 —— 那时还没有基线。
 
 在 wiki 工作之后跑它。它幂等：每次运行都先 `--snapshot`、且正文未变的运行让每个 wiki 文件字节不变（只有 `.last-update.json` 在 Step 4 刷新，by design）。

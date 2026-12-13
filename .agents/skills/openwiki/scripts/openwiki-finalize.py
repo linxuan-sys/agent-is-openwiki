@@ -41,7 +41,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.28"
+VERSION = "0.9.29"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -1299,6 +1299,11 @@ def pass_claims(wiki):
     repository that never adopted claims is byte-identical to before."""
     db = _connect_claims(wiki)
     if db is None:
+        if claims_db_path(wiki).is_file():
+            # 账本在但打不开：这一次没有核对任何命题，说清楚，别让它看起来像
+            # "核对过、零问题"。
+            print("openwiki-finalize: claims ledger unreadable (%s); claim check skipped"
+                  % claims_db_path(wiki))
         return []
     root = wiki.resolve().parent
     source_hashes = read_source_hashes(db)
@@ -1527,8 +1532,13 @@ def pass_provenance(wiki, actor, at, state_path):
         # a lie about when each body last changed (and the state file is
         # deleted at the end of a run, so a second bare finalize would do it
         # again). Say so and touch no front matter at all.
-        print("openwiki-finalize: provenance skipped — no snapshot state; "
-              "run --snapshot before finalize")
+        if state_path.exists():
+            print("openwiki-finalize: provenance skipped — baseline unreadable "
+                  "(%s); pages left unstamped. Rerun --snapshot to rebuild it."
+                  % state_path)
+        else:
+            print("openwiki-finalize: provenance skipped — no snapshot state; "
+                  "run --snapshot before finalize")
         return []
     entries = {e["page"]: e for e in snapshot}
     changed = []
@@ -1596,7 +1606,9 @@ def main():
         return 0
 
     if args.snapshot:
-        if state_path_for(wiki).exists():
+        state_file = state_path_for(wiki)
+        readable = read_state(state_file) is not None
+        if readable:
             # 基线是滚动的：上一次收尾写回的哈希就是本轮起点。覆盖它会把
             # "上次运行之后的手工改动"抹掉，收尾再也看不见它们，所以这里
             # 只迁移与刷新源哈希。
@@ -1604,8 +1616,15 @@ def main():
             print("openwiki-finalize: migrated %d file(s), baseline kept" % migrated)
         else:
             fm, pages = write_state(wiki)
-            print("openwiki-finalize: migrated %d file(s), snapshot %d page(s)"
-                  % (fm, pages))
+            if state_file.exists():
+                # 文件在但读不出来：留着它只会让收尾永远"没有基线"、一页都不
+                # 盖章，还一路报成功。直接重建，并把这件事说出来。
+                print("openwiki-finalize: baseline unreadable (%s), rebuilt: "
+                      "migrated %d file(s), snapshot %d page(s)"
+                      % (state_file, fm, pages))
+            else:
+                print("openwiki-finalize: migrated %d file(s), snapshot %d page(s)"
+                      % (fm, pages))
         print("openwiki-finalize: source hashes %d" % refresh_source_hashes(wiki))
         return 0
 

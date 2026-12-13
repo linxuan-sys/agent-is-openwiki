@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Tests for openwiki-finalize.py. Run: python3 scripts/test_finalize.py"""
-import json
+import contextlib
 import hashlib
+import io
+import json
 import os
 import pathlib
 import shutil
@@ -900,6 +902,26 @@ class TestIdempotence(TempWiki):
         self.full_run()
         self.assertEqual(self.snapshot(), after_one)
 
+    def test_snapshot_rebuilds_an_unreadable_baseline(self):
+        """A corrupt baseline must not masquerade as 'baseline kept': that ran
+        every later finalize with no baseline, so nothing was ever stamped."""
+        self.write("a.md", '---\ntype: Playbook\ntitle: A\n---\n\n# A\n\nB.\n')
+        (self.tmp / ".openwiki-run.json").write_text("{ truncated", encoding="utf-8")
+        snap = self.run_cli("--snapshot")
+        self.assertIn("baseline unreadable", snap.stdout)
+        entries = json.loads((self.tmp / ".openwiki-run.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["page"] for e in entries], ["a.md"])
+        self.write("a.md", '---\ntype: Playbook\ntitle: A\n---\n\n# A\n\nChanged.\n')
+        fin = self.run_cli()
+        self.assertIn("provenance 1", fin.stdout)
+
+    def test_unreadable_baseline_is_reported_not_silent(self):
+        self.write("a.md", '---\ntype: Playbook\ntitle: A\n---\n\n# A\n\nB.\n')
+        (self.tmp / ".openwiki-run.json").write_text("nope", encoding="utf-8")
+        fin = self.run_cli()
+        self.assertIn("baseline unreadable", fin.stdout)
+        self.assertIn("pages left unstamped", fin.stdout)
+
     def test_reporting_pass_does_not_break_idempotence(self):
         """The new reporting pass must never write, so a wiki with a nested
         excluded directory (the dangerous case) still reaches a true no-op."""
@@ -1573,6 +1595,18 @@ class ClaimsWiki(TempWiki):
 
 
 class TestClaims(ClaimsWiki):
+    def test_unreadable_ledger_is_reported_not_silently_counted_as_zero(self):
+        """A ledger file that cannot be opened means no claim was checked; the
+        run must say so instead of reporting a bare 'claims 0'."""
+        p = self.write("a.md", self.PAGE)
+        (self.tmp / ".openwiki-claims.db").write_text("not a database", encoding="utf-8")
+        self.snapshot()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.run_pass()
+        self.assertIn("claims ledger unreadable", buf.getvalue())
+        self.assertIn("# A", p.read_text(encoding="utf-8"))
+
     def test_missing_evidence_file_marks_stale_and_annotates_the_page(self):
         p = self.write("a.md", self.PAGE)
         self.ledger("a", [self.claim(evidence=["repo://src/gone.py#L1-L2"])])

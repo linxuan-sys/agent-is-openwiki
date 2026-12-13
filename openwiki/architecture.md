@@ -189,7 +189,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.28
+openwiki-finalize: version 0.9.29
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
@@ -219,6 +219,10 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
   时这条推理链断掉，所以 provenance 宁可不写：缺基线就不盖任何戳（参考实现把 prepare 与
   finalize 放在同一次调用里，永远有基线；拆成两条命令后才需要这道守卫）。只有
   `.last-update.json` 在空转时按设计刷新时间戳 —— 而且门关心的树哈希不含它。
+- 基线或账本文件坏掉时（手改坏 JSON、写到一半断电），`--snapshot` 重建基线并打印
+  `baseline unreadable (...), rebuilt`；账本打不开时收尾打印
+  `claims ledger unreadable (...); claim check skipped` —— 两者都不静默，静默会让人以为
+  已经盖过戳、已经核对过命题。
 - **`.last-update.json` 里的 `gitHead`** —— 下一次 `update` 据以 diff 的提交。这单个
   文件取代了参考 OpenWiki 的 SQLite checkpointer；持久的崩溃恢复被有意放弃，在这些宿主
   上并不必要。这唯一的变更路径窗口喂给规划器，规划器应用来自 `.openwiki-run.json` 的每页
