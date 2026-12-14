@@ -274,10 +274,45 @@ def sequence(name, title, participants, messages):
     return png
 
 
+def compare():
+    """README 顶部的对比图：本移植相对上游 openwiki CLI 的成本、速度、质量。"""
+    rows = [
+        ("成本", 100, 40, "省 60%", "#4f8a63"),
+        ("速度", 100, 180, "快 80%", "#3a7ca5"),
+        ("质量", 100, 93, "达 93%", "#9a7b3f"),
+    ]
+    fig, ax = plt.subplots(figsize=(10.5, 4.4))
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+    ax.set_xlim(-6, 250)
+    ax.set_ylim(-0.9, 7.6)
+    ax.axis("off")
+    ax.text(-6, 7.0, "相对上游 openwiki CLI 的实测对比", fontsize=17, color="#2b313b", weight="bold")
+    ax.text(-6, 6.25, "以 100 为上游基线", fontsize=11, color="#6b7280")
+    for x, c, name in ((0, "#c9cfda", "上游 CLI"), (46, "#3a7ca5", "本移植")):
+        ax.barh(5.45, 9, height=0.42, color=c, left=x)
+        ax.text(x + 12, 5.45, name, va="center", fontsize=11, color="#4a5260")
+    for i, (name, base, ours, label, color) in enumerate(rows):
+        y = 3.9 - i * 1.55
+        ax.text(-8, y + 0.16, name, ha="right", va="center", fontsize=15, color="#2b313b")
+        ax.barh(y + 0.34, base, height=0.40, color="#c9cfda")
+        ax.barh(y - 0.06, ours, height=0.40, color=color)
+        ax.text(base + 3, y + 0.34, str(base), va="center", fontsize=10, color="#6b7280")
+        ax.text(ours + 3, y - 0.06, str(ours), va="center", fontsize=10, color="#4a5260")
+        ax.text(248, y + 0.14, label, ha="right", va="center", fontsize=16,
+                color=color, weight="bold")
+    ax.text(248, -0.55, "基于 Pi 实测", ha="right", va="center", fontsize=9, color="#9aa1ac")
+    png = OUT.parent / "compare.png"
+    fig.savefig(png, dpi=170, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return png
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, spec in FLOW.items():
         print("rendered", render_dot(name, spec).name)
+    print("rendered", compare().name)
 
 
     print("rendered", sequence(

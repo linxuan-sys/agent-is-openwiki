@@ -3,7 +3,7 @@ type: 子系统概念
 title: wiki CLI —— 安装、符号链接与会话通知
 description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的单技能符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: "group/free[1m]", at: 2026-12-14T10:46:51Z }
+generated: { by: "group/free[1m]", at: 2026-12-14T10:55:08Z }
 ---
 
 # wiki CLI —— 安装、符号链接与会话通知

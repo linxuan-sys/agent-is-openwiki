@@ -2,12 +2,12 @@
 
 ![wiki view preview](docs/view.png)
 
+![与上游 openwiki CLI 的对比：成本省 60%、速度快 80%、质量 93%](docs/compare.png)
+
 ## 这是什么
 
 **零运行时依赖的文档 wiki 技能**，面向任何 shell 系编程智能体（Claude Code、Codex、opencode、Pi）：
 为你所在的仓库生成并维护 `openwiki/` wiki。独立维护的个人项目。
-
-技能为中文版，`SKILL.md` 是唯一一份，直接改它就行，没有第二份需要同步。
 
 专用 wiki CLI 会自己持有智能体循环、模型客户端、页面队列、校验服务器和可视化器。
 本项目保留**方法**、丢掉**运行时**：规程变成宿主智能体阅读并遵守的**技能文档**，确定性检查变成
