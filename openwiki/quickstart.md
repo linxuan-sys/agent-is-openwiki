@@ -3,7 +3,7 @@ type: 入口页
 title: agent-is-openwiki — 快速开始
 description: Wiki 入口页——agent-is-openwiki 是一个 OpenWiki 式的文档 wiki 技能，面向 Claude Code、Codex、opencode 与 pi，为目标仓库生成并维护 openwiki/ 文档 wiki，以零依赖 npm 包 agent-is-openwiki 发布。
 tags: [openwiki-cc, agent-is-openwiki, agent-port]
-generated: { by: "group/free[1m]", at: 2026-12-14T10:24:43Z }
+generated: { by: "group/free[1m]", at: 2026-12-14T10:46:51Z }
 ---
 
 # agent-is-openwiki — 快速开始
@@ -75,7 +75,6 @@ observe 探针按同一份目录清单定位技能。技能目录本身就是完
 | "更新 wiki，<指令>" | 同上，外加一条附加指令并入本次运行。 |
 | "记录 / 观察 / 捕获 <你观察到的东西>" | observe 模式——向 `openwiki/experience/` 追加一条候选模式，仅限会话内。绝不触发 wiki 运行。 |
 | "distill / 把模式提升为技能" | distill 模式——从 `openwiki/experience/candidates/` 归组反复出现的模式，并提出技能供人工批准与撰写。 |
-| "记一下这个词 / 术语表"、"记一下这个决定" | 没有对应技能：`openwiki/glossary.md` 与 `openwiki/decisions/` 是手写区，直接人工编辑即可，生成运行永不改写它们。 |
 
 `init` 与 `update` 是核心区分：**init** 从零构建结构；**update** 有意保守——对照上次运行做
 diff，只编辑变更触及的部分，且在没有任何相关变更时合法地成为 **no-op**。`observe` 与
@@ -94,8 +93,6 @@ diff，只编辑变更触及的部分，且在没有任何相关变更时合法�
   类型过滤。
 - **[经验层](experience-layer.md)**——不断累积的 `openwiki/experience/` 子树：observe 模式写
   入它、distill 模式从中提议技能，以及它为何豁免于每次 wiki 生成运行。
-- **[术语表与决策记录](glossary-and-decisions.md)**——两个手写区：`glossary.md` 与
-  `decisions/` 的格式，以及为什么每次生成运行都跳过它们。
 - **[范围](../README.md#范围)**——哪些内容从参考源逐字复用、哪些为这些 harness 改写，以及
   原因。
 

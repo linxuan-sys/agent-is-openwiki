@@ -6,7 +6,7 @@ license: MIT
 
 **语言：每页正文、标题、每条消息都用用户对话所用的语言写，绝不因代码是英文就退回英文；只有用户明确指定语言才覆盖。**
 
-**只写 `openwiki/` 下自己生成的页面，加上三个根状态文件 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`。源码、测试、配置、`README`、`AGENTS.md`、`glossary.md`、`decisions/` 一律只读。**
+**只写 `openwiki/` 下自己生成的页面，加上三个根状态文件 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`。源码、测试、配置、`README`、`AGENTS.md` 一律只读。**
 
 # openwiki — 文档 wiki 智能体
 
@@ -46,7 +46,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # only if HEAD != gitHead
 
 **全部**满足时跳过：
 
-- `status --short` 去掉 `openwiki/` 下所有路径与仓库根 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db` 后为空。`openwiki/` 是产物目录（页面、`index.md`、`.last-update.json`，含手写区），根下三个是工具状态——都不构成跑模型的理由。
+- `status --short` 去掉 `openwiki/` 下所有路径与仓库根 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db` 后为空。`openwiki/` 是产物目录（页面、`index.md`、`.last-update.json`），根下三个是工具状态——都不构成跑模型的理由。
 - HEAD == `gitHead`，**或** `<gitHead>..HEAD` 的每条路径都在 `openwiki/` 下或属于上一条豁免。
 
 跳过时：删掉残留的 `.openwiki-plan.json`（留着会被当成半截计划），刷新 `updatedAt` 让新鲜度反映最后一次运行（空转也算跑过），报告 "wiki already current — no repository changes since `<gitHead>`"，然后停：
@@ -77,7 +77,7 @@ git --no-pager diff --name-only <gitHead>..HEAD   # update with a gitHead only
 
 不是 git 仓库时用 `git init -q` 建一个，别的什么都不做——绝不暂存、绝不提交，那是用户的事。首跑因此不记 `gitHead`，用户提交后的下一次运行建立基线。绝不退回时间戳猜测。`git` 不可用就停下告诉用户。
 
-把结果留作 Step 3 的 **Git 变更摘要**，先剔除 `openwiki/` 下所有路径（页面、`index.md`、`.last-update.json`、手写区）、根状态文件 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db`，以及技能自己的安装目录（`.agents/skills/openwiki/` 或宿主私有技能目录）——它们是产物、工具状态或技能本体，不是待生成的文档。不剔的话，init 后第一次提交会把整个 wiki 算进变更窗口，所有页都被判成"需要重做"。
+把结果留作 Step 3 的 **Git 变更摘要**，先剔除 `openwiki/` 下所有路径（页面、`index.md`、`.last-update.json`）、根状态文件 `.openwiki-run.json` / `.openwiki-plan.json` / `.openwiki-claims.db`，以及技能自己的安装目录（`.agents/skills/openwiki/` 或宿主私有技能目录）——它们是产物、工具状态或技能本体，不是待生成的文档。不剔的话，init 后第一次提交会把整个 wiki 算进变更窗口，所有页都被判成"需要重做"。
 
 **输出语言** `{LANGUAGE}` = 用户本次明确请求的语言，否则用户对话所用语言，否则 `.last-update.json` 的 `language`，否则 `en`。合法 BCP-47 标签均可（`zh`、`ja`、`pt-BR`…）。Step 4 写回该值供后续运行继承。
 
@@ -281,10 +281,9 @@ Use it to produce a compact task-routing map and link to the major domains.`
 
 索引纪律：目录 `index.md` 由收尾确定性生成，不要自己创建或编辑。
 
-手写区纪律：
+经验层纪律：
 
-- `openwiki/glossary.md` 与 `openwiki/decisions/` 是手写内容：永不进计划、永不重写、不补 front matter、不删除，不参与链接校验与 claims 对账（收尾已把它们排除在所有扫描外）。
-- 根索引在 `glossary.md` 存在时固定链它；`decisions/` 不自动出现在任何索引里，需要时用相对链接指过去（仅当目标存在）。
+- `openwiki/experience/` 由 observe 模式跨会话积累，收尾对它不补 front matter、不盖戳、不进索引、不校验链接，也绝不把其下的页放进 Phase 1 计划。
 
 安全与隐私：
 

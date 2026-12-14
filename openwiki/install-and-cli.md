@@ -3,7 +3,7 @@ type: 子系统概念
 title: wiki CLI —— 安装、符号链接与会话通知
 description: agent-is-openwiki 的 npm 包表面 —— `wiki` 命令(view / install / uninstall)、面向各宿主私有技能目录的单技能符号链接安装与原子链接替换、四个真实宿主的会话开始 wiki 通知(Claude Code SessionStart hook、pi 扩展、Codex hooks.json、opencode 插件),以及保证卸载安全的所有权检查。
 tags: [agent-is-openwiki, cli, install, hooks, symlink]
-generated: { by: "group/free[1m]", at: 2026-12-14T10:24:43Z }
+generated: { by: "group/free[1m]", at: 2026-12-14T10:46:51Z }
 ---
 
 # wiki CLI —— 安装、符号链接与会话通知
@@ -18,7 +18,7 @@ wiki uninstall [claude|pi|codex|opencode|other] remove that symlink and hook
 
 `wiki view` 的 `[wiki-dir]` 省略时默认**当前目录**(`let wikiDir = "."`,
 view/src/cli.ts:25),预览面向任意 markdown 目录,不再只限 openwiki/ 的 wiki
-(README.md:21、171-172)。target 默认 `other`(`parse()` 里 `target: "other"`,
+(README.md:21、166-167)。target 默认 `other`(`parse()` 里 `target: "other"`,
 scripts/install.cjs:52-59);已不再有
 `all`——usage 文本(scripts/install.cjs:32-50)只列五个 target。
 
@@ -93,10 +93,8 @@ fs.renameSync(tmp, link);
 
 通知本身就是一段读取指令,不是一次运行。它先让 agent 读
 `<wiki>/quickstart.md` 并顺着链接往下看,并声明架构与依赖类问题以该 wiki 为准、不要从源码
-重新推导;只有当用户**明确要求**生成、刷新、记录 wiki 或明确要求改某一页时,才让它加载
-`openwiki` 技能并写 `openwiki/` 下的文件 —— 没有明确要求就不动。通知同时声明**手写的**
-`<wiki>/glossary.md` 与 `<wiki>/decisions/` 不参与生成、永不重写,与 finalizer 的非证据区
-排除(见 [architecture.md](architecture.md))同口径。
+重新推导,也不要预加载整个 wiki;只有当用户**明确要求**生成、刷新、记录 wiki 或明确要求改
+某一页时,才让它加载 `openwiki` 技能并修改 `<wiki>` 下的文件 —— 没有明确要求就不要动它们。
 
 通知函数以**源码内联**进所有生成的宿主工件:`NOTICE_FN = wikiNotice.toString()`
 (scripts/install.cjs:20),工件因此不嵌入本包安装路径,可跨机器、跨 OS、跨包移动存活

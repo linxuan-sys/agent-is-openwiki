@@ -3,7 +3,7 @@ type: 子系统概念
 title: 经验层
 description: openwiki/experience/ 是一份跨会话不断积累的档案，记录值得转化为 skill 的模式 —— 为什么它在结构上豁免于每一趟生成流程，三道守卫如何强制这一点，以及两个 skill 模式（observe 与 distill）如何写入和晋升它。
 tags: [openwiki-cc, experience-layer, finalizer, skills, wikiskill]
-generated: { by: "group/free[1m]", at: 2026-12-14T10:24:43Z }
+generated: { by: "group/free[1m]", at: 2026-12-14T10:46:17Z }
 ---
 
 # 经验层
@@ -37,33 +37,31 @@ generated: { by: "group/free[1m]", at: 2026-12-14T10:24:43Z }
 `scripts/openwiki-finalize.py` 在模块层声明这道接缝：
 
 ```python
-EXCLUDED_DIRS = {"experience", "decisions"}
-EXCLUDED_FILES = {"glossary.md"}
+EXCLUDED_DIRS = {"experience"}
 ```
 
-（`scripts/openwiki-finalize.py:59-67`）。`EXCLUDED_DIRS` 按**任意深度的目录名**匹配，
+（`scripts/openwiki-finalize.py:60`）。`EXCLUDED_DIRS` 按**任意深度的目录名**匹配，
 这是廉价版本：一个真的想要一个叫 `experience` 的文档概念目录的仓库，只能另选名字。
-`EXCLUDED_FILES` 只匹配 **wiki 根**下的同名文件，判定走 `_excluded_page(path, wiki)`
-（`scripts/openwiki-finalize.py:70`）—— 所以 `concepts/glossary.md` 仍是一个普通页。两个
-集合合起来就是本项目的非证据区：体验层是积累的，`glossary.md` 与 `decisions/` 是手写的
-（见 [术语表与决策记录](glossary-and-decisions.md)），两者都不派生自仓库证据。
+它排除的就是这棵体验子树：体验层是积累的，不派生自仓库证据。
 
 它被应用在两处，而第二处并非冗余。
 
-**在 `_iter_dirs`（`scripts/openwiki-finalize.py:230`）里。** 这个生成器是整个脚本的文件系统
+**在 `_iter_dirs`（`scripts/openwiki-finalize.py:291`）里。** 这个生成器是整个脚本的文件系统
 接缝。`markdown_files` 沿它遍历，而 `markdown_files` 喂给 `pass_frontmatter`、`pass_links`、
-`write_state` 和 `pass_provenance`。它的子目录过滤器是：
+`write_state` 和 `pass_provenance`。它的子目录过滤器在 `_walk_dirs` 里
+（`scripts/openwiki-finalize.py:314-315`）：
 
 ```python
-if is_real_dir and child.name not in EXCLUDED_DIRS:
-    yield from _iter_dirs(child)
+if (child.name not in EXCLUDED_DIRS
+        and not _ignore_hit(child, wiki, patterns)):
+    yield from _walk_dirs(child, wiki, patterns)
 ```
 
 因为过滤器闸的是*递归*，排除 `experience` 就一次性把整棵子树从全部四个 pass 中移除。不会有
 front matter 被回填，不会有断链被标注，不会有正文哈希被快照，也不会有任何 `generated:`
 戳落上去。
 
-**在 `render_index`（`scripts/openwiki-finalize.py:335`）里。** 子目录循环在决定是否链接一个
+**在 `render_index`（`scripts/openwiki-finalize.py:427`）里。** 子目录循环在决定是否链接一个
 子目录之前，显式跳过 `EXCLUDED_DIRS`：
 
 ```python
@@ -72,7 +70,7 @@ if child.is_dir() and not child.is_symlink():
         if (is_root
                 and (child / "index.md").is_file()
                 and _has_real_markdown(child, wiki)):
-            entries.append(...)   # the one deliberate link, below
+            entries.append(_dir_entry(child))   # the one deliberate link, below
         continue
     if _has_real_markdown(child, wiki):
         ...
@@ -81,7 +79,7 @@ if child.is_dir() and not child.is_symlink():
 这第二处检查是承重的，原因在于 `_iter_dirs` 的写法：**它在过滤任何东西之前先产出自己的
 参数本身。** `_has_real_markdown(child, wiki)` 调用 `_iter_dirs(child)`，而后者会先产出 `child`
 本身 —— 所以对 `openwiki/experience` 调用它会列出该目录自己的 `decisions.md` 和任何
-`candidates/*.md`（`index.md` 在 `RESERVED` 里，无论无何都会被过滤掉），并报告"有真页面"。
+`candidates/*.md`（`index.md` 在 `RESERVED` 里，无论如何都会被过滤掉），并报告"有真页面"。
 没有这个显式跳过，*每一个*父索引都会长出一条指向该层的条目 —— 包括嵌套的
 `concepts/experience/`，那正是这个排除要抓住的情形。`pass_indexes` 不需要第三处检查：它的
 目录清单来自 `_iter_dirs(wiki)`，后者从不产出 `experience`，所以其内部从不会写出任何
@@ -110,15 +108,14 @@ if child.is_dir() and not child.is_symlink():
 ### 为什么 `RESERVED` 不是这道接缝
 
 这是最容易搞错的区分。`RESERVED`
-（`scripts/openwiki-finalize.py:33`）——
+（`scripts/openwiki-finalize.py:36`）——
 `{index.md, log.md, _plan.md, _sidebar.md, INSTRUCTIONS.md}` —— 看起来像排除机制，但它
 不是。它以 `path.name in RESERVED` 匹配：一个**文件名**过滤器，在 `pass_frontmatter`、
 `write_state`、`pass_provenance`、`_has_real_markdown` 和 `render_index` 中对单个文件检查。
 它从不闸目录递归，所以往它里面加一个目录名什么也排除不了 —— 遍历仍会下探，其下每个非保留
 文件仍会被重写。
 
-**规则：一个新的受保护目录放进 `EXCLUDED_DIRS`，绝不放进 `RESERVED`；单个受保护文件放进
-`EXCLUDED_FILES`（它在 wiki 根比对文件名），也不要放进 `RESERVED`。** 这本身正是该层
+**规则：一个新的受保护目录放进 `EXCLUDED_DIRS`，绝不放进 `RESERVED`。** 这本身正是该层
 归档的第一条候选
 （`openwiki/experience/candidates/reserved-set-filters-filenames-not-directories.md`）。
 
@@ -127,18 +124,12 @@ if child.is_dir() and not child.is_symlink():
 finalizer 的排除挡住确定性 pass，挡不住模型。Phase 1 planner 的提示词带有一句话，与生成
 索引页的既有排除并排：
 
-> The /openwiki/experience/ subtree is an accumulated experience layer written by
-> observe mode, not documentation derived from repository evidence, so never include a
-> page under it in the plan.
+> `/openwiki/experience/` 是 observe 模式积累的经验层，绝不要把其下的页放进计划；生成的索引页提供文件夹导航，也不进计划。
 
 它住在唯一的 agent 定义
 [`.agents/skills/openwiki/SKILL.md`](../.agents/skills/openwiki/SKILL.md) —— 每个宿主都加载
 的同一个文件 —— 里，而 `scripts/test_finalize.py` 的 `DOCS` 指向这一个路径，所以下面的
 测试会在这句话离开该文件的那刻失败。
-
-同一段共享纪律还有一条并列的手写区规则：`openwiki/glossary.md` 与 `openwiki/decisions/`
-永不进计划、永不重写或补 front matter，因为它们是手写内容
-（见 [术语表与决策记录](glossary-and-decisions.md)）。
 
 ## 守卫 3 —— gate hook 忽略观察（已移除）
 
@@ -179,7 +170,7 @@ openwiki/experience/decisions.md      promoted and rejected, rejections kept in 
 在下个月同一个提案再次出现时认出它。
 
 注意这里的 front matter 没有 `generated:` 也没有 `openwiki_generated` 字段，并且永远不会
-有 —— 那正是守卫 1 在起作用。这些页面是手写的，不是生成的。
+有 —— 那正是守卫 1 在起作用。这些页面由 observe 模式追加，不是生成的。
 
 ## 两个模式
 
@@ -238,29 +229,29 @@ slug、引用的证据、它提案的 skill，以及要什么成立这个判断�
 
 全部在 `scripts/test_finalize.py`：
 
-- **`TestExcludedDirs`**（第 247 行）种下一棵已填充的 `experience/` 树，并逐个 pass 断言它
+- **`TestExcludedDirs`**（第 285 行）种下一棵已填充的 `experience/` 树，并逐个 pass 断言它
   对写入不可见：没有 front matter 被回填，内部没有 `index.md` 被写出，手写的
   `experience/index.md` 逐字节不变，其下的断链不被标注，也没有 provenance 戳落到它上面。
   它还从两侧钉死导航例外 —— 根索引恰好带一条 `experience/index.md` 条目且该条目在
   `pass_links` 后未被标注，而嵌套的 `experience/`、无索引的那个、以及只有索引的空壳都保持
   未链接。每个用例直接调用该 pass，所以回归会指名是哪个 pass 坏了。
-- **`TestVersionBanner`**（第 402 行）以子进程运行 CLI，并断言版本行在正常运行、
+- **`TestVersionBanner`**（第 475 行）以子进程运行 CLI，并断言版本行在正常运行、
   `--snapshot` 模式和目录不存在的提前返回中都会到达 stdout。第四个用例把 `VERSION` 钉在
   `package.json` 上，所以脚本报出的号码永远是用户按之安装的那个。
-- **`TestIdempotence.test_a_populated_experience_layer_stays_byte_identical`**（第 914 行）
+- **`TestIdempotence.test_a_populated_experience_layer_stays_byte_identical`**（第 953 行）
   把完整 CLI 跑两遍 —— snapshot 再 finalize，两轮 —— 并逐字节比较每个 `.md`。这是端到端
   版本：它能抓住只对单个 pass 成立、却在多个 pass 的交互中泄漏的排除。
-- **`TestDocClaims.test_planner_is_told_never_to_plan_the_experience_subtree`**（第 1467 行）
+- **`TestDocClaims.test_planner_is_told_never_to_plan_the_experience_subtree`**（第 1569 行）
   断言 planner 那句话存在于 `.agents/skills/openwiki/SKILL.md` —— 每个宿主都加载的唯一
   定义 —— 里，所以这道守卫无法无声地离开 planner 提示词。
-- **`TestShippedCopy`**（第 1329 行）断言随包发布在 `.agents/skills/openwiki/scripts/`
+- **`TestShippedCopy`**（第 1431 行）断言随包发布在 `.agents/skills/openwiki/scripts/`
   下的 finalizer 与 `scripts/` 下的一致 —— 所以只在一处副本里改 `EXCLUDED_DIRS` 会让整套
   测试失败。
 
 ## 在哪里扩展它
 
 - **保护另一个积累型目录**：把它的名字加进 `EXCLUDED_DIRS`，扩展 `SKILL.md` 里的 planner
-  那句话，扩展 gate 过滤器，并加一个 `TestExcludedDirs` 形状的用例。不要碰 `RESERVED`。
+  那句话，并加一个 `TestExcludedDirs` 形状的用例。不要碰 `RESERVED`。
 - **明确不在范围内**（重新考虑其中任何一条都是设计变更而非微调）：通过 hook 自动捕获，
   那只产出体量而非证据，且没有信号把它修剪回去；跨仓库捕获，engram 的个人范围已覆盖它；
   以及让 `distill` 自己写出它提案的 skill。

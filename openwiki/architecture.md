@@ -3,7 +3,7 @@ type: 架构总览
 title: 架构 —— 一次运行如何执行
 description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: "group/free[1m]", at: 2026-12-14T10:24:43Z }
+generated: { by: "group/free[1m]", at: 2026-12-14T10:47:35Z }
 ---
 
 # 架构 —— 一次运行如何执行
@@ -70,11 +70,9 @@ python 脚本的 `claims-submit` 子命令，稀疏决策语义完全一致。
 **Step 0 —— 运行前空转检查**（仅 update 模式，且仅当没有给出附加指令时）。对应参考实现的
 `getUpdateNoopStatus` / `shouldCheckUpdateNoop`：当没有相关变更时跳过模型工作。读取
 `openwiki/.last-update.json`；若其中有 `gitHead`，则**同时**满足以下两条才跳过本次运行：
-- `git status --short` 在去掉 `openwiki/.last-update.json` 自身、`openwiki/glossary.md`、
-  `openwiki/decisions/` 之下、`openwiki/experience/` 之下，以及仓库根的 `.openwiki-run.json`、
-  `.openwiki-plan.json`、`.openwiki-claims.db` 之后为空 —— 体验子树由 observe 模式累积，
-  `glossary.md` 与 `decisions/` 由人[手写](glossary-and-decisions.md)，
-  三者都不是派生自仓库证据；三个根状态文件是工具自己的，仓库设不设 `.gitignore` 都不该由它们
+- `git status --short` 在去掉 `openwiki/` 下所有路径（页面、`index.md`、`.last-update.json`）
+  以及仓库根的 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db` 之后为空
+  —— wiki 是产物目录，三个根状态文件是工具自己的，仓库设不设 `.gitignore` 都不该由它们
   触发一次运行（否则空转检查在未忽略它们的仓库里永远失效）；
 - `HEAD == gitHead`，**或** `gitHead..HEAD` 中的每条路径都在 `openwiki/` 之下或属于上面那组
   豁免路径（仓库根三个状态文件）—— 没把它们写进 `.gitignore` 的仓库会把它们一起提交，
@@ -87,9 +85,9 @@ OpenWiki 跑过），使新鲜度检查反映真实的上次运行。
 **Step 1 —— 采集更新上下文**（任何写入之前；全部 `git --no-pager`，全部只读）。总是执行
 `rev-parse HEAD` 和 `status --short`。带 `gitHead` 的 update 还要 `diff --name-only
 gitHead..HEAD` 加 `log gitHead..HEAD` 用于定向 —— 变更路径列表就是规划器的更新窗口。组装
-交给规划者的摘要时，先剔掉同样那组非证据路径（`.last-update.json`、`glossary.md`、
-`decisions/` 下、`experience/` 下，以及仓库根的 `.openwiki-run.json`、`.openwiki-plan.json`、
-`.openwiki-claims.db`）：它们留在摘要里只会让规划者以为那些文件也要重写。init、
+交给规划者的摘要时，先剔掉 `openwiki/` 下所有路径（页面、`index.md`、`.last-update.json`）
+以及仓库根的 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`：它们留在
+摘要里只会让规划者以为那些文件也要重写。init、
 或没有先前元数据的 update，则改为 `log --max-count=20`。历史是一门纪律，不是规定的固定
 文本块。`.openwikiignore` 检查选择 git 历史/发现式提示词变体，并为整次运行设定读取边界。
 收尾的结构化整理同样在边界内，且规则在**每一层目录**上生效：`_walk_dirs` 逐级检查
@@ -137,9 +135,8 @@ python3 <finalizer> --snapshot openwiki
 `.openwiki-plan.json`，使被中断的运行可以从中恢复。规划器提示词被告知绝不在
 `/openwiki/experience/` 下规划页面：该子树是[体验层](experience-layer.md)，由它自己的
 模式写入而非由一次运行写入，包含它的计划会把一个页面交给 Phase 2 worker 按仓库证据重写
-—— 恰是该层被设计豁免的重生成。同一段提示词也禁止把 `openwiki/glossary.md` 与
-`openwiki/decisions/` 放进计划：它们是手写区，格式与归属见
-[术语表与决策记录](glossary-and-decisions.md)。
+—— 恰是该层被设计豁免的重生成。`openwiki/glossary.md` 与 `openwiki/decisions/` 不是例外：
+它们现在就是普通页面，照常回填 front matter、盖戳、进索引，也参与链接与 claims 校验。
 
 每页的**基线**来自 `.openwiki-run.json` 记录的 `generated.at`：已被一次合并进来的部分
 更新推进过的页面，不会再因基线处或之前的变更被重生成；只有当基线之后的变更、当前的
@@ -212,7 +209,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.10.0
+openwiki-finalize: version 0.10.1
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
@@ -255,30 +252,25 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
 - **Claims 账本（`.openwiki-claims.db`）** —— 每页带 `repo://` 证据 URI 的实质性命题。
   快照模式刷新源哈希；`--issues` 暴露过期的；finalize 模式在页面中标注它们；所属页面的
   下一个 worker 确认、修订或撤销每一条。一个悄悄不再为真的命题正是它要堵住的失败模式。
-- **`openwiki-finalize.py` 里的非证据区排除** —— 两道声明在模块层：`EXCLUDED_DIRS =
-  {"experience", "decisions"}`（按任意深度的目录名匹配）与 `EXCLUDED_FILES =
-  {"glossary.md"}`（只在 wiki 根生效，由 `_excluded_page(path, wiki)` 判定，所以
-  `concepts/glossary.md` 仍是普通页，会被正常回填与盖戳）。每个 pass（front matter 回填、
-  索引生成、链接标注、溯源盖戳）都经由助手 `_iter_dirs` 触及文件系统，而它拒绝进入
-  `EXCLUDED_DIRS`，于是[体验层](experience-layer.md)与 `decisions/` 一次性从四个 pass 中
-  消失；文件级排除则要每个 pass 各自调一次 `_excluded_page`。为使每个确定性 pass 不在
-  体验层**内部**写入任何东西，还需要第二道检查 —— `render_index` 在构建父索引时显式跳过
-  `EXCLUDED_DIRS`：`_iter_dirs` 会先产出自己的实参*再*过滤，因此没有第二道检查的话
-  `_has_real_markdown(directory, wiki)` 会报告被排除目录内存在真实页面，每个父索引都会
-  直连进该层。两道检查都在位时，这些区域永远不会在其内部得到索引写入、正文哈希条目、
-  盖戳的 `generated` 字段或回填的 front matter 块。它们由自己的写入者拥有（体验层是
-  observe 模式，术语表与决策记录是手写区），而非由一次 wiki 运行，
-  所以那套机制永远不该碰它们。
+- **`openwiki-finalize.py` 里的非证据区排除** —— 只剩一条模块层声明：`EXCLUDED_DIRS =
+  {"experience"}`（按任意深度的目录名匹配）。每个 pass（front matter 回填、索引生成、
+  链接标注、溯源盖戳）都经由助手 `_iter_dirs` 触及文件系统，而它拒绝进入 `EXCLUDED_DIRS`，
+  于是[体验层](experience-layer.md)一次性从四个 pass 中消失。`glossary.md` 与 `decisions/`
+  不再是排除项：它们是普通页面，照常回填 front matter、盖戳、进索引，参与链接与 claims
+  校验。为使每个确定性 pass 不在体验层**内部**写入任何东西，还需要第二道检查 ——
+  `render_index` 在构建父索引时显式跳过 `EXCLUDED_DIRS`：`_iter_dirs` 会先产出自己的实参
+  *再*过滤，因此没有第二道检查的话 `_has_real_markdown(directory, wiki)` 会报告被排除目录
+  内存在真实页面，每个父索引都会直连进该层。两道检查都在位时，体验层永远不会在其内部得到
+  索引写入、正文哈希条目、盖戳的 `generated` 字段或回填的 front matter 块。它由自己的写入者
+  拥有（observe 模式），而非由一次 wiki 运行，所以那套机制永远不该碰它。
 
   唯一有意为之的例外是导航（OW-9）。不在层内写入是不变量；让层*不可达*则是该不变量的
   副作用。一个跨运行累积而没有任何东西链接到它的知识库，是一个没人读的知识库，所以
   `render_index` 恰好发出固定的导航条目 —— 仅限根索引，且仅当目标真的存在：
-  `- [Experience](experience/index.md)` 要求该 `index.md` 在且目录里有真实页面；
-  `- [术语表](glossary.md)` 要求这个被排除的文件在；`decisions/` 则要求人手写的
-  `decisions/index.md` 在。条件都承重：`pass_links` 紧跟在 `pass_indexes` 之后运行，
-  因此链接到缺失的目标会在同一次运行中把根索引标注为断链；而只有索引的空壳会宣传一个
-  背后空无一物的层。*嵌套的* `experience/` 正是排除机制要抓的事故，保持不被链接 ——
-  `report_excluded_dirs` 会转而对它告警。
+  `- [Experience](experience/index.md)` 要求该 `index.md` 在且目录里有真实页面。条件都
+  承重：`pass_links` 紧跟在 `pass_indexes` 之后运行，因此链接到缺失的目标会在同一次运行中
+  把根索引标注为断链；而只有索引的空壳会宣传一个背后空无一物的层。*嵌套的* `experience/`
+  正是排除机制要抓的事故，保持不被链接 —— `report_excluded_dirs` 会转而对它告警。
 
 ## 可写范围（硬约束）
 
@@ -286,7 +278,7 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
 `openwiki/` 下由本次运行生成或更新的页面与 `index.md`、`openwiki/.last-update.json`，以及
 仓库根的 `.openwiki-run.json`、`.openwiki-plan.json`、`.openwiki-claims.db`。源码、测试、
 构建与包配置、`README`、`AGENTS.md` / `CLAUDE.md`、`.gitignore`、`.openwikiignore`、CI 与
-钩子配置、以及 `openwiki/glossary.md` 与 `openwiki/decisions/` 全部只读；暂存、提交、推送、
+钩子配置全部只读；暂存、提交、推送、
 建分支、删除文件同样禁止，唯一例外是工作目录不是 git 仓库时跑一次 `git init -q`。
 
 这条只在开头写一遍，别处不重复：重复的禁令会让后来改技能的人不知道该改哪一处。理由不是礼貌，是可验证性：wiki 的证据链要求"页面说的每件事都能在只读的源码里指出来"，一旦
@@ -339,7 +331,7 @@ codex exec --sandbox workspace-write --ask-for-approval never "run the openwiki 
 
 | 差异 | 上游做法 | 本包做法 | 原因 |
 |---|---|---|---|
-| 手写区 | 无 | `experience/`、`decisions/`、`glossary.md` 不生成、不迁移、不进索引、不算证据 | 这些内容不是从仓库证据推导的，模型重写只会毁掉人写的东西 |
+| 排除区 | 无 | `experience/` 不生成、不迁移、不进索引、不算证据 | 该层由 observe 模式跨会话累积，不是从仓库证据推导的，模型重写只会毁掉累积的内容 |
 | 读取边界 | 无 | `.openwikiignore`，规划与收尾都遵守 | 大型生成物、vendor 目录不该进 wiki，也不该被回填 front matter |
 | Claims | 投影到 front matter `verified`/`sources`，durable 事件比对 | sqlite 账本 `.openwiki-claims.db` + 页尾 HTML 注释 | 页正文是给人看的；把核对状态写进正文会污染 diff |
 | 运行状态 | `openwiki/.run.json`，zod strict，含 runId/phase/plan/快照 | 仓库根 `.openwiki-run.json`，扁平数组；坏基线重建而不是拒绝 | 断点续跑的价值低于"一次坏状态把 wiki 永久卡死"的风险 |
@@ -361,5 +353,3 @@ front matter 只派生 `type` 与 `title`（不猜 description）、收尾不迁
 - [view-preview.md](view-preview.md) —— `wiki view` 浏览器预览。
 - [experience-layer.md](experience-layer.md) —— 累积的 `openwiki/experience/` 子树及其
   三道守卫。
-- [glossary-and-decisions.md](glossary-and-decisions.md) —— 术语表与决策记录：两个手写区、
-  它们的格式，以及生成运行为何跳过它们。

@@ -44,10 +44,10 @@ FLOW = {
             ("f", "openwiki-finalize.py<br/>确定性收尾"),
             ("w", "openwiki/ 页面"),
             ("st", ".openwiki-run.json<br/>.openwiki-claims.db"),
-            ("t", "手写区<br/>术语表与决策记录"),
+            ("t", "经验层<br/>observe 积累"),
         ],
         edges=[("u", "h"), ("h", "s"), ("s", "g"), ("s", "f"),
-               ("g", "w"), ("f", "w"), ("f", "st"), ("s", "t"), ("t", "w")],
+               ("g", "w"), ("f", "w"), ("f", "st"), ("s", "t")],
     ),
     "02-install": dict(
         rank="TB",
@@ -89,8 +89,7 @@ FLOW = {
             ("b", "有 gitHead 吗"),
             ("c", "git rev-parse HEAD<br/>git status --short -uall<br/>"
                   "git diff --name-only gitHead..HEAD"),
-            ("d", "剔除豁免路径<br/>.last-update.json / glossary.md<br/>"
-                  "decisions/** / experience/**<br/>三个 .openwiki-* 状态文件"),
+            ("d", "剔除豁免路径<br/>.last-update.json / experience/**<br/>三个 .openwiki-* 状态文件"),
             ("e", "剩下的改动为空<br/>且 HEAD == gitHead<br/>或区间全在 openwiki/ 内"),
             ("stop", "刷新时间戳<br/>报告 wiki already current<br/>停"),
             ("go", "进 Step 1"),
@@ -140,11 +139,11 @@ FLOW = {
             ("d", "mermaid<br/>结构检查"),
             ("e", "provenance<br/>给本轮改动过的页盖戳"),
             ("f", "写回基线<br/>本轮正文哈希 = 下一轮起点"),
-            ("g", "report excluded dirs<br/>嵌套手写区告警"),
+            ("g", "report excluded dirs<br/>嵌套经验层告警"),
         ],
         edges=[("a", "b"), ("b", "c"), ("c", "d"), ("d", "e"), ("e", "f"), ("f", "g")],
     ),
-    "11-recovery": dict(
+    "10-recovery": dict(
         rank="TB",
         nodes=[
             ("a", "Step 3 写到一半断了"),
@@ -275,84 +274,11 @@ def sequence(name, title, participants, messages):
     return png
 
 
-def authored():
-    """手写区：两条泳道 + 中间注释，画死坐标，避免自动布局把箭头绞在一起。"""
-    fig, ax = plt.subplots(figsize=(9.6, 6.2))
-    ax.set_xlim(0, 12)
-    ax.set_ylim(0, 7.6)
-    ax.axis("off")
-
-    def box(x, y, w, text, fill="#f4f6fa"):
-        ax.add_patch(FancyBboxPatch((x - w / 2, y - 0.42), w, 0.84,
-                                    boxstyle="round,pad=0.04,rounding_size=0.12",
-                                    facecolor=fill, edgecolor="#8a94a6", linewidth=1.1))
-        ax.text(x, y, text, ha="center", va="center", fontsize=11.5)
-
-    def link(p, q, text="", dashed=False, rad=0.0, both=False, tx=None, ty=None):
-        style = "<|-|>" if both else "-|>"
-        ax.add_patch(FancyArrowPatch(p, q, arrowstyle=style, mutation_scale=11,
-                                     color="#5b6472", linewidth=1.1,
-                                     connectionstyle="arc3,rad=%s" % rad,
-                                     linestyle="--" if dashed else "-",
-                                     shrinkA=2, shrinkB=2))
-        if text:
-            ax.text(tx if tx is not None else (p[0] + q[0]) / 2,
-                    ty if ty is not None else (p[1] + q[1]) / 2 + 0.22,
-                    text, ha="center", va="center", fontsize=10.5,
-                    bbox=dict(boxstyle="round,pad=0.16", facecolor="white",
-                              edgecolor="none"))
-
-    ax.add_patch(FancyBboxPatch((0.25, 2.9), 3.9, 4.3, boxstyle="round,pad=0.06",
-                                facecolor="none", edgecolor="#c3cad6",
-                                linestyle="--", linewidth=1.0))
-    ax.text(0.45, 7.05, "生成侧（模型按证据写）", fontsize=10.5, color="#5b6472",
-            ha="left")
-    ax.add_patch(FancyBboxPatch((7.7, 1.0), 4.05, 6.2, boxstyle="round,pad=0.06",
-                                facecolor="none", edgecolor="#c3cad6",
-                                linestyle="--", linewidth=1.0))
-    ax.text(7.9, 7.05, "手写侧（人拍板）", fontsize=10.5, color="#5b6472", ha="left")
-
-    box(2.2, 6.2, 3.3, "SKILL.md 第 3 步")
-    box(2.2, 4.8, 3.3, "只写 openwiki/ 页面")
-    box(2.2, 3.4, 3.3, "收尾 pass")
-    box(9.6, 6.2, 3.4, "glossary.md")
-    box(9.6, 4.8, 3.4, "decisions/NNNN-slug.md")
-    box(9.6, 3.4, 3.4, "decisions/index.md")
-    box(5.9, 1.6, 3.4, "手写区\n记一个词 / 一个决定")
-    box(9.6, 1.6, 3.4, "根索引 index.md")
-
-    link((2.2, 5.78), (2.2, 5.22))
-    link((2.2, 4.38), (2.2, 3.82))
-
-    link((3.85, 5.0), (7.9, 5.9), "正文相对链接", both=True)
-    link((3.85, 4.6), (7.9, 4.8), "", both=True)
-    link((3.85, 3.4), (7.9, 3.4), "", dashed=True)
-    ax.text(5.55, 3.72, "收尾不碰手写区：不补格式、不盖戳、不校验链接",
-            ha="center", va="center", fontsize=10.5, color="#3d4450",
-            bbox=dict(boxstyle="round,pad=0.22", facecolor="white", edgecolor="none"))
-
-    link((6.55, 1.95), (7.9, 4.75), "", rad=-0.10)
-    link((6.55, 1.6), (7.9, 3.45), "", rad=0.0)
-    ax.text(6.15, 2.85, "写入并补索引条目", ha="right", va="center", fontsize=10.5,
-            color="#3d4450",
-            bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor="none"))
-
-    link((9.6, 2.02), (9.6, 2.98), "", rad=0.0)
-    ax.text(11.45, 2.5, "存在\n才发一条", ha="center", va="center", fontsize=10.5,
-            color="#3d4450")
-
-    png = OUT / "10-authored.png"
-    fig.savefig(png, dpi=170, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    return png
-
-
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, spec in FLOW.items():
         print("rendered", render_dot(name, spec).name)
 
-    print("rendered", authored().name)
 
     print("rendered", sequence(
         "07-pagework",

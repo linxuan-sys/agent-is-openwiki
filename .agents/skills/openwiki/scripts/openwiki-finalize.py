@@ -44,7 +44,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -54,20 +54,10 @@ FALLBACK_TYPE = "Reference"
 # repository evidence, so every markdown-finding pass has to treat it as
 # invisible: otherwise pass_frontmatter backfills it, pass_provenance stamps it,
 # and pass_indexes both overwrites its authored index and links it from the root.
-# decisions/ is the same kind of thing: ADRs are written by hand, never derived
-# from code, so nothing may regenerate them.
 # Matched by name at any depth, which is the cheap version -- a repository that
-# genuinely wants a documented concept directory called "experience" or
-# "decisions" has to pick another name.
-EXCLUDED_DIRS = {"experience", "decisions"}
-
-# Pages that live in the wiki but are not OpenWiki output: the glossary is
-# authored by hand and has no repository evidence to
-# derive from, so it stays out of every pass for the same reason as
-# EXCLUDED_DIRS. Root only -- there is exactly one, and a nested
-# concepts/glossary.md is ordinary documentation that must stay visible.
-# Links *to* it still resolve: pass_links only requires the target to exist.
-EXCLUDED_FILES = {"glossary.md"}
+# genuinely wants a documented concept directory called "experience" has to
+# pick another name.
+EXCLUDED_DIRS = {"experience"}
 
 
 _IGNORE_CACHE = {}
@@ -127,11 +117,6 @@ def _ignore_hit(path, wiki, patterns):
                   or fnmatch.fnmatch(candidate.rsplit("/", 1)[-1], target)):
                 return True
     return False
-
-
-def _excluded_page(path, wiki):
-    """True for an authored root-level page, which no pass may touch."""
-    return path.name in EXCLUDED_FILES and path.parent.resolve() == wiki.resolve()
 
 
 def split_frontmatter(text):
@@ -346,7 +331,6 @@ def markdown_files(wiki):
             # would land outside openwiki/, so it is invisible like a
             # symlinked directory.
             and not child.is_symlink()
-            and not _excluded_page(child, wiki)
             and not _ignore_hit(child, wiki, patterns)
         )
     return sorted(files)
@@ -413,7 +397,6 @@ def _has_real_markdown(directory, wiki):
         for child in children:
             if child.suffix == ".md" and child.is_file() and not child.is_symlink() \
                     and child.name not in RESERVED \
-                    and not _excluded_page(child, wiki) \
                     and not _ignore_hit(child, wiki, patterns):
                 return True
     return False
@@ -478,17 +461,8 @@ def render_index(directory, wiki):
                 continue
             if _has_real_markdown(child, wiki):
                 entries.append(_dir_entry(child))
-        # An excluded page earns no index entry on purpose: a generated link is
-        # exactly what must never point at content no pass validates. The one
-        # exception is the root glossary, which is the authored area's only
-        # entry point -- nothing else in the wiki links it, and a reference
-        # nobody can reach is a reference nobody reads. It is a fixed entry for
-        # an existing file, so pass_links (which runs right after this pass)
-        # never sees a missing target.
         elif child.suffix == ".md" and child.name not in RESERVED \
-                and not child.is_symlink() \
-                and (not _excluded_page(child, wiki)
-                     or (is_root and child.name in EXCLUDED_FILES)):
+                and not child.is_symlink():
             entries.append((_encode_href(child.name), index_label(child)))
 
     title = "OpenWiki" if is_root else directory.name.replace("-", " ").title()

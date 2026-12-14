@@ -17,8 +17,7 @@ function wikiNotice(cwd) {
     `OpenWiki wiki 位于 ${wiki}。回答本仓库相关问题时，先读 ` +
     `${wiki}/quickstart.md 并顺着它的链接往下看，架构与依赖类问题以它为准，` +
     "不要从源码重新推导，也不要预加载整个 wiki。只有用户明确要求生成、刷新或记录 wiki，" +
-    `或明确要求改某一页时，才加载 openwiki 技能并修改 ${wiki} 下的文件；没有明确要求就不要动它们。` +
-    `手写的 ${wiki}/glossary.md 与 ${wiki}/decisions/ 不参与生成，永不重写。`
+    `或明确要求改某一页时，才加载 openwiki 技能并修改 ${wiki} 下的文件；没有明确要求就不要动它们。`
   );
 }
 

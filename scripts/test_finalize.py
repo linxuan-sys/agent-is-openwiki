@@ -437,111 +437,39 @@ class TestReportExcludedDirs(TempWiki):
         self.assertIn(str(self.wiki / "concepts" / "experience"), r.stdout)
 
 
-class TestAuthoredArea(TempWiki):
-    """openwiki/glossary.md and openwiki/decisions/ are hand-written and carry
-    no repository evidence, so every pass must treat them as invisible, while
-    links *to* them still resolve. EXCLUDED_FILES/EXCLUDED_DIRS are what enforce
-    that; without them pass_frontmatter would backfill the glossary,
-    pass_provenance would stamp it, and pass_indexes would both link it and
-    write an index into decisions/.
+class TestFormerAuthoredArea(TempWiki):
+    """openwiki/glossary.md and openwiki/decisions/ were once excluded from
+    every pass as hand-written content. Nothing authors them any more, so they
+    are ordinary pages: front matter gets backfilled, provenance stamps them,
+    and both appear in the generated indexes.
     """
-
-    GLOSSARY = "# \u672f\u8bed\u8868\n\n**Claims \u53f0\u8d26**\uff1a\u8bb0\u5f55\u65ad\u8a00\u7684\u51fa\u5904\u3002\n"
-    DECISION = "# \u7528 SQLite \u53f0\u8d26\n\n\u9875\u9762\u5185\u8054\u51fa\u5904\u4f1a\u5728\u91cd\u5199\u9875\u9762\u65f6\u4e22\u5931\u3002\n"
 
     def seed(self):
         self.write("quickstart.md", "# Quickstart\n\nStart here.\n")
-        glossary = self.write("glossary.md", self.GLOSSARY)
-        decision = self.write("decisions/0001-claims-ledger.md", self.DECISION)
+        glossary = self.write("glossary.md", "# 术语表\n\n**Claims 台账**：记录断言的出处。\n")
+        decision = self.write(
+            "decisions/0001-claims-ledger.md", "# 用 SQLite 台账\n\n正文。\n")
         return glossary, decision
 
-    def test_frontmatter_pass_leaves_both_byte_identical(self):
+    def test_frontmatter_pass_backfills_both(self):
         glossary, decision = self.seed()
         finalize.pass_frontmatter(self.wiki)
-        self.assertEqual(glossary.read_text(encoding="utf-8"), self.GLOSSARY)
-        self.assertEqual(decision.read_text(encoding="utf-8"), self.DECISION)
+        for path in (glossary, decision):
+            self.assertIn("openwiki_generated", path.read_text(encoding="utf-8"))
 
-    def test_no_index_is_written_into_decisions(self):
-        self.seed()
-        finalize.pass_indexes(self.wiki)
-        self.assertFalse((self.wiki / "decisions" / "index.md").exists())
-
-    def test_root_index_links_the_glossary(self):
-        """The glossary is the authored area's only entry point: nothing else
-        links it, so the root index owes it exactly one fixed entry. It is not
-        indexed as a page -- it stays out of pass_frontmatter and provenance."""
+    def test_indexes_cover_glossary_and_decisions(self):
         self.seed()
         finalize.pass_indexes(self.wiki)
         root = (self.wiki / "index.md").read_text(encoding="utf-8")
-        self.assertIn("quickstart.md", root)
         self.assertIn("](glossary.md)", root)
-
-    def test_root_index_links_decisions_once_its_index_exists(self):
-        """decisions/ stays unreachable until someone authors its index.md;
-        the excluded-directory rule then gives the root one entry."""
-        self.seed()
-        finalize.pass_indexes(self.wiki)
-        self.assertNotIn("decisions", (self.wiki / "index.md").read_text(encoding="utf-8"))
-        (self.wiki / "decisions" / "index.md").write_text("# Decisions\n\n- 0001\n", encoding="utf-8")
-        finalize.pass_indexes(self.wiki)
-        root = (self.wiki / "index.md").read_text(encoding="utf-8")
         self.assertIn("decisions/index.md", root)
+        self.assertTrue((self.wiki / "decisions" / "index.md").exists())
 
-    def test_provenance_pass_stamps_neither(self):
-        glossary, decision = self.seed()
-        finalize.write_state(self.wiki)
-        finalize.pass_provenance(
-            self.wiki, "m", "2026-09-07T12:00:00Z", finalize.state_path_for(self.wiki))
-        self.assertNotIn("generated", glossary.read_text(encoding="utf-8"))
-        self.assertNotIn("generated", decision.read_text(encoding="utf-8"))
-
-    def test_a_link_to_the_glossary_is_not_a_broken_link(self):
-        """The exclusion keeps the script from WRITING there; it must not make
-        the glossary unreachable. pass_links only requires the target to exist
-        on disk, so a prose link resolves and gets no marker."""
+    def test_a_link_to_the_glossary_resolves(self):
         self.seed()
         page = self.write("concepts/terms.md", "# Terms\n\nSee [glossary](../glossary.md).\n")
         finalize.pass_links(self.wiki)
         self.assertNotIn("broken internal link", page.read_text(encoding="utf-8"))
-
-    def test_only_the_root_glossary_is_excluded(self):
-        """The exclusion is root-only: a nested concepts/glossary.md is an
-        ordinary page and must stay in every pass, or unrelated repositories
-        would silently lose a page named like ours."""
-        self.seed()
-        nested = self.write("concepts/glossary.md", "# 领域词\n")
-        seen = {str(p.relative_to(self.wiki)) for p in finalize.markdown_files(self.wiki)}
-        self.assertIn("concepts/glossary.md", seen)
-        self.assertNotIn("glossary.md", seen)
-        finalize.pass_frontmatter(self.wiki)
-        self.assertIn("openwiki_generated", nested.read_text(encoding="utf-8"))
-
-    def test_full_run_is_idempotent_over_the_authored_area(self):
-        self.seed()
-        script = pathlib.Path(__file__).parent / "openwiki-finalize.py"
-        before = {
-            str(f.relative_to(self.wiki)): f.read_bytes()
-            for f in self.wiki.rglob("*") if f.is_file()
-        }
-        for _ in range(2):
-            r = subprocess.run(
-                [sys.executable, str(script), str(self.wiki)],
-                capture_output=True, text=True, timeout=10,
-            )
-            self.assertEqual(r.returncode, 0, r.stderr)
-        after = {
-            str(f.relative_to(self.wiki)): f.read_bytes()
-            for f in self.wiki.rglob("*")
-            if f.is_file() and ("glossary" in str(f) or "decisions" in str(f))
-        }
-        for rel, blob in after.items():
-            self.assertEqual(before[rel], blob, rel)
-        self.assertEqual(
-            set(after),
-            {k for k in before if "glossary" in k or "decisions" in k},
-            "a full run deleted authored content",
-        )
-        self.assertNotIn("decisions/index.md", after)
 
 
 class TestVersionBanner(TempWiki):

@@ -32,12 +32,11 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 
 ## 怎么做的
 
-四个部件，各自可独立替换：
+三个部件，各自可独立替换：
 
 | 部件 | 文件 | 职责 |
 | --- | --- | --- |
 | 规程 | `.agents/skills/openwiki/SKILL.md`（中文） | 智能体定义：模式判定、更新窗、planner/page 提示词、写作纪律 |
-| 手写区 | `openwiki/glossary.md`、`openwiki/decisions/` | 人写的术语表与决策记录：不生成、不参与任何闸门，跑多少次都不会被重写 |
 | 闸 | `scripts/openwiki-finalize.py`（技能目录内有一份字节相同的 twin） | 确定性收尾：索引、链接、claims 账本、mermaid lint、出处 |
 | 预览 | `view/dist/*`，由 `scripts/bin.cjs` serve | 浏览器图谱 + markdown 阅读 + 实时刷新 |
 
@@ -48,8 +47,8 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 
 - **模式判定**——还没有 `openwiki/` → *init*；已有 → *update*。
 - **Step 0 空转检查（仅 update）**——读 `openwiki/.last-update.json`；`gitHead` 等于当前 `HEAD` 且所有
-  改动路径都在 `openwiki/` 下或属于豁免路径（`glossary.md`、`decisions/`、`experience/`、
-  三个根状态文件 `.openwiki-*.json` / `.openwiki-claims.db`）→ 不花模型回合直接停。
+  改动路径都在 `openwiki/` 下或属于豁免路径（`experience/`、三个根状态文件
+  `.openwiki-*.json` / `.openwiki-claims.db`）→ 不花模型回合直接停。
 - **`.openwikiignore` 是整次运行的读取边界**——智能体的发现被限制，收尾也不会写进命中的路径。
 - **Step 1 git 证据**——`git rev-parse HEAD`、`git status --short --untracked-files=all`、
   `git diff --name-only <gitHead>..HEAD`。它们定义**更新窗**：只重规划源文件变了的页。不是 git 仓库 →
@@ -158,13 +157,9 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 | `.openwiki-plan.json` | 中断时的半截计划 | Step 3 | 下次从头规划，白花一次 |
 | `.openwiki-claims.db` | 引用账 + 源文件指纹账 | `claims-submit` 与收尾 | 跳过过期检查，页面照常 |
 
-**10. 手写区边界** —— 生成侧对手写区只读不写，可达性靠两处固定入口加双向正文链接：
+**10. 中断与恢复** —— 允许失败的地方只有"跳过某个文件并说一句"，不允许让整次运行崩掉：
 
-![10. 手写区边界](docs/diagrams/10-authored.png)
-
-**11. 中断与恢复** —— 允许失败的地方只有"跳过某个文件并说一句"，不允许让整次运行崩掉：
-
-![11. 中断与恢复](docs/diagrams/11-recovery.png)
+![10. 中断与恢复](docs/diagrams/10-recovery.png)
 
 ### 预览
 
@@ -186,8 +181,7 @@ wiki install claude                  # claude | pi | codex | opencode | other
 ```
 
 `wiki install` 在宿主自己的技能目录里建一条**符号链接**——`openwiki`——指向包内技能文件夹，
-并（对四个真宿主）加会话开始提醒钩子。`openwiki/glossary.md` 与 `openwiki/decisions/` 是手写区，
-收尾脚本把这两处当空气，永远不会重写。
+并（对四个真宿主）加会话开始提醒钩子。
 
 | 宿主 | 技能符号链接 | 提醒钩子 |
 | --- | --- | --- |
@@ -257,7 +251,6 @@ wiki install claude                  # claude | pi | codex | opencode | other
 | install 覆盖别人已有的 pi 扩展 / opencode 插件 | 装一次毁一次 | 认领检查，非自己写的一律拒绝 |
 | uninstall 留下 `{"SessionStart": []}` | 宿主每次会话报一个空钩子 | 摘完就清空键 |
 | 引用行号漂移后静默保留 | 文档说的位置早就不是那句话 | 判 stale 并在 `--issues` 里列出来 |
-| 手写区建了却没有入口 | 术语表和决策没人找得到 | 根索引固定链术语表，决策记录靠正文链接 |
 
 ## 仓库布局
 
