@@ -44,7 +44,7 @@ FLOW = {
             ("f", "openwiki-finalize.py<br/>确定性收尾"),
             ("w", "openwiki/ 页面"),
             ("st", ".openwiki-run.json<br/>.openwiki-claims.db"),
-            ("t", "openwiki-terms<br/>术语表与决策记录"),
+            ("t", "手写区<br/>术语表与决策记录"),
         ],
         edges=[("u", "h"), ("h", "s"), ("s", "g"), ("s", "f"),
                ("g", "w"), ("f", "w"), ("f", "st"), ("s", "t"), ("t", "w")],
@@ -54,7 +54,7 @@ FLOW = {
         nodes=[
             ("i", "npm install -g agent-is-openwiki"),
             ("c", "wiki install claude|pi|codex|opencode|other"),
-            ("l", "~/.&lt;host&gt;/skills/{openwiki, openwiki-terms}<br/>符号链接指向包内 .agents/skills/"),
+            ("l", "~/.&lt;host&gt;/skills/openwiki<br/>符号链接指向包内 .agents/skills/"),
             ("k", "宿主专属接线<br/>Claude: settings.json SessionStart<br/>"
                   "Pi: extensions/openwiki-wiki-context.ts<br/>Codex: hooks.json<br/>"
                   "OpenCode: 上下文插件"),
@@ -318,7 +318,7 @@ def authored():
     box(9.6, 6.2, 3.4, "glossary.md")
     box(9.6, 4.8, 3.4, "decisions/NNNN-slug.md")
     box(9.6, 3.4, 3.4, "decisions/index.md")
-    box(5.9, 1.6, 3.4, "openwiki-terms\n记一个词 / 一个决定")
+    box(5.9, 1.6, 3.4, "手写区\n记一个词 / 一个决定")
     box(9.6, 1.6, 3.4, "根索引 index.md")
 
     link((2.2, 5.78), (2.2, 5.22))

@@ -17,7 +17,7 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parent.parent
 BIN = REPO / "scripts" / "bin.cjs"
 SKILL_DIRS = REPO / ".agents" / "skills"
-SKILLS = ("openwiki", "openwiki-terms")
+SKILLS = ("openwiki",)
 
 
 class InstallCase(unittest.TestCase):
@@ -101,6 +101,29 @@ class Claude(InstallCase):
         self.assertEqual(after["model"], "opus")
         self.assertEqual(after["hooks"]["SessionStart"], [theirs])
 
+    def test_invalid_json_is_never_rewritten(self):
+        path = self.at(".claude", "settings.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        original = '{\n  // a comment JSON.parse rejects\n  "model": "opus"\n}\n'
+        path.write_text(original, encoding="utf-8")
+        r = self.run_raw("install", self.HOST)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not valid JSON", r.stderr)
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_uninstall_removes_our_hook_from_a_shared_entry(self):
+        self.install()
+        path = self.at(".claude", "settings.json")
+        settings = self.settings()
+        ours = settings["hooks"]["SessionStart"][0]
+        settings["hooks"]["SessionStart"] = [
+            {"hooks": [{"type": "command", "command": "echo theirs"}] + ours["hooks"]},
+        ]
+        path.write_text(json.dumps(settings), encoding="utf-8")
+        self.uninstall()
+        self.assertEqual(self.settings()["hooks"]["SessionStart"],
+                         [{"hooks": [{"type": "command", "command": "echo theirs"}]}])
+
 
 class Pi(InstallCase):
     HOST = "pi"
@@ -145,6 +168,15 @@ class Codex(InstallCase):
         self.uninstall()
         self.assert_links(False)
         self.assertFalse(self.hooks().exists())
+
+    def test_uninstall_leaves_no_empty_session_start(self):
+        self.install()
+        path = self.hooks()
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["other"] = 1
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        self.uninstall()
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"other": 1})
 
 
 class Opencode(InstallCase):

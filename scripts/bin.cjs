@@ -19,12 +19,11 @@ if (cmd === "install" || cmd === "uninstall") {
   console.log(`wiki — OpenWiki-style documentation wiki skill (npm: agent-is-openwiki)
 
   wiki view [wiki-dir] [--port N] [--no-open]   preview an openwiki/ wiki in the browser
-  wiki install [claude|pi|codex|opencode|other]   symlink both skills + route a session-start wiki notice
-  wiki uninstall [claude|pi|codex|opencode|other] remove those symlinks and hooks
+  wiki install [claude|pi|codex|opencode|other]   symlink the skill + route a session-start wiki notice
+  wiki uninstall [claude|pi|codex|opencode|other] remove that symlink and hook
 
-The skills (openwiki: SKILL.md + openwiki-finalize.py; openwiki-terms: glossary and
-ADR formats) are what your coding agent loads; wiki view is for humans. No npm
-runtime dependencies, no slash commands.
+The skill (SKILL.md + openwiki-finalize.py) is what your coding agent loads;
+wiki view is for humans. No npm runtime dependencies, no slash commands.
 `);
 } else {
   console.error(`wiki: unknown command: ${cmd} (try: wiki help)`);

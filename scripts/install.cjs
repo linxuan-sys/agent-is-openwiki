@@ -8,7 +8,7 @@ const path = require("node:path");
 const os = require("node:os");
 
 const ROOT = path.resolve(__dirname, "..");
-const SKILLS = ["openwiki", "openwiki-terms"].map((name) => ({
+const SKILLS = ["openwiki"].map((name) => ({
   name,
   src: path.join(ROOT, ".agents", "skills", name),
 }));
@@ -34,11 +34,11 @@ function usage() {
   wiki install [claude|pi|codex|opencode|other]
   wiki uninstall [claude|pi|codex|opencode|other]
 
-  claude    ~/.claude/skills/{openwiki,openwiki-terms}        (symlink) + SessionStart hook
-  pi        ~/.pi/agent/skills/{openwiki,openwiki-terms}      (symlink) + session context extension
-  codex     ~/.codex/skills/{openwiki,openwiki-terms}         (symlink) + SessionStart hook (hooks.json)
-  opencode  ~/.config/opencode/skills/{openwiki,openwiki-terms} (symlink) + context plugin
-  other     ~/.agents/skills/{openwiki,openwiki-terms}        (symlink only, the shared cross-agent dir)
+  claude    ~/.claude/skills/openwiki        (symlink) + SessionStart hook
+  pi        ~/.pi/agent/skills/openwiki      (symlink) + session context extension
+  codex     ~/.codex/skills/openwiki         (symlink) + SessionStart hook (hooks.json)
+  opencode  ~/.config/opencode/skills/openwiki (symlink) + context plugin
+  other     ~/.agents/skills/openwiki        (symlink only, the shared cross-agent dir)
 
   Each host target uses that host's PRIVATE skill dir. Only "other" writes the
   shared ~/.agents/skills dir. Default target: other.
@@ -124,11 +124,26 @@ function ccSettingsPath() {
 }
 
 function readJson(file) {
+  let text;
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return {};
+    text = fs.readFileSync(file, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") return {};
+    // Unreadable is not empty: treating it as {} would let the next write
+    // replace a file we never managed to read.
+    throw new Error(`cannot read ${file}: ${err.message}`);
   }
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Never treat an unparseable file as empty -- rewriting it from {} would
+    // drop every setting (and any comments) the user had in it.
+    throw new Error(`refusing to edit ${file}: it is not valid JSON; fix it by hand first`);
+  }
+}
+
+function hookCount(list) {
+  return list.reduce((n, e) => n + (e.hooks || []).length, 0);
 }
 
 function installCcHook() {
@@ -161,7 +176,9 @@ function uninstallCcHook() {
   const next = list
     .map((e) => ({ ...e, hooks: (e.hooks || []).filter((h) => !isOurHookCommand(h.command)) }))
     .filter((e) => (e.hooks || []).length > 0);
-  if (next.length === list.length) {
+  // Compare hooks, not entries: one entry can hold our hook beside a foreign
+  // one, and removing only ours keeps the entry count unchanged.
+  if (hookCount(next) === hookCount(list)) {
     console.log(`hook not present: ${file}`);
     return;
   }
@@ -252,16 +269,25 @@ function uninstallCodexHook() {
   const next = list
     .map((e) => ({ ...e, hooks: (e.hooks || []).filter((h) => !isOurHookCommand(h.command)) }))
     .filter((e) => (e.hooks || []).length > 0);
-  if (next.length === list.length) {
+  // Compare hooks, not entries: one entry can hold our hook beside a foreign
+  // one, and removing only ours keeps the entry count unchanged.
+  if (hookCount(next) === hookCount(list)) {
     console.log(`hook not present: ${file}`);
     return;
   }
-  if (next.length === 0 && Object.keys(doc.hooks || {}).length === 1) {
-    fs.rmSync(file);
-    console.log(`hook removed: ${file}`);
-    return;
+  if (next.length === 0) {
+    // Leave no {"SessionStart": []} shell behind; drop the key, then the
+    // hooks map, then the file if this package created all of it.
+    delete doc.hooks.SessionStart;
+    if (Object.keys(doc.hooks).length === 0) delete doc.hooks;
+    if (Object.keys(doc).length === 0) {
+      fs.rmSync(file);
+      console.log(`hook removed: ${file}`);
+      return;
+    }
+  } else {
+    doc.hooks.SessionStart = next;
   }
-  doc.hooks.SessionStart = next;
   fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n");
   console.log(`hook removed: ${file}`);
 }

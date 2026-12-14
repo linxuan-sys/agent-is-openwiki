@@ -5,7 +5,7 @@
 ## 术语
 
 **手写区**:
-`openwiki/glossary.md` 与 `openwiki/decisions/` 两处不由仓库证据派生的内容，只由人或 `openwiki-terms` 技能写入。
+`openwiki/glossary.md` 与 `openwiki/decisions/` 两处不由仓库证据派生的内容，只由人手写，生成运行永不改写。
 _Avoid_: 手写文档、非生成页面
 
 **滚动基线**:

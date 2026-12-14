@@ -197,8 +197,10 @@ class TestIndexes(TempWiki):
         out = (self.wiki / "index.md").read_text(encoding="utf-8")
         self.assertLess(out.index("(a.md)"), out.index("(b.md)"))
 
-    def test_orphaned_directory_index_is_not_regenerated_and_not_linked(self):
-        """Directory with real page -> index created. Delete page -> index orphaned, parent unlinks it."""
+    def test_orphaned_directory_index_is_removed_and_not_linked(self):
+        """Directory with real page -> index created. Delete page -> index is
+        removed (it is generated, and pass_links never inspects a reserved
+        index, so its dead link would otherwise survive forever)."""
         # Create a page in root and arch
         self.write("quickstart.md", "# Quickstart\n\nStart here.\n")
         self.write("arch/overview.md", "# Overview\n\nText.\n")
@@ -219,8 +221,29 @@ class TestIndexes(TempWiki):
         self.assertNotIn("arch", parent_out)
         # But root still links quickstart
         self.assertIn("- [Quickstart](quickstart.md)", parent_out)
-        # Orphaned index should still exist (not deleted) but not be regenerated
-        self.assertTrue((self.wiki / "arch" / "index.md").exists())
+        # The orphaned index is gone, not left behind pointing at a dead page
+        self.assertFalse((self.wiki / "arch" / "index.md").exists())
+
+    def test_root_index_survives_losing_every_page(self):
+        """The root index is regenerated empty rather than removed: the wiki
+        still needs an entry point, and a second run is a no-op."""
+        self.write("quickstart.md", "# Quickstart\n\nStart here.\n")
+        finalize.pass_indexes(self.wiki)
+        self.assertIn("- [Quickstart](quickstart.md)",
+                      (self.wiki / "index.md").read_text(encoding="utf-8"))
+
+        (self.wiki / "quickstart.md").unlink()
+        finalize.pass_indexes(self.wiki)
+        root = (self.wiki / "index.md").read_text(encoding="utf-8")
+        self.assertTrue((self.wiki / "index.md").exists())
+        self.assertNotIn("quickstart", root)
+        self.assertIn("okf_version", root)
+
+        # Idempotent: nothing changes on the next pass
+        before = root
+        self.assertEqual(finalize.pass_indexes(self.wiki), [])
+        self.assertEqual((self.wiki / "index.md").read_text(encoding="utf-8"),
+                         before)
 
     def test_plan_file_is_never_an_index_entry_or_counted_as_content(self):
         """FIX 1: _plan.md must not appear in any index, and a directory
@@ -415,12 +438,12 @@ class TestReportExcludedDirs(TempWiki):
 
 
 class TestAuthoredArea(TempWiki):
-    """openwiki/glossary.md and openwiki/decisions/ are hand-written -- by the
-    openwiki-terms skill or by a person -- and carry no repository evidence, so
-    every pass must treat them as invisible, while links *to* them still
-    resolve. EXCLUDED_FILES/EXCLUDED_DIRS are what enforce that; without them
-    pass_frontmatter would backfill the glossary, pass_provenance would stamp
-    it, and pass_indexes would both link it and write an index into decisions/.
+    """openwiki/glossary.md and openwiki/decisions/ are hand-written and carry
+    no repository evidence, so every pass must treat them as invisible, while
+    links *to* them still resolve. EXCLUDED_FILES/EXCLUDED_DIRS are what enforce
+    that; without them pass_frontmatter would backfill the glossary,
+    pass_provenance would stamp it, and pass_indexes would both link it and
+    write an index into decisions/.
     """
 
     GLOSSARY = "# \u672f\u8bed\u8868\n\n**Claims \u53f0\u8d26**\uff1a\u8bb0\u5f55\u65ad\u8a00\u7684\u51fa\u5904\u3002\n"
@@ -454,8 +477,8 @@ class TestAuthoredArea(TempWiki):
         self.assertIn("](glossary.md)", root)
 
     def test_root_index_links_decisions_once_its_index_exists(self):
-        """decisions/ stays unreachable until the terms skill authors its
-        index.md; the excluded-directory rule then gives the root one entry."""
+        """decisions/ stays unreachable until someone authors its index.md;
+        the excluded-directory rule then gives the root one entry."""
         self.seed()
         finalize.pass_indexes(self.wiki)
         self.assertNotIn("decisions", (self.wiki / "index.md").read_text(encoding="utf-8"))
@@ -1228,11 +1251,11 @@ class TestIdempotence(TempWiki):
         self.assertIn("indexes 0, links 0, provenance 0", second.stdout)
         self.assertEqual(self.snapshot(), after_one, "second run must be byte-identical")
 
-    def test_symlinked_file_is_processed_like_any_other_page(self):
-        """A symlinked *file* (as opposed to a directory) is not the escape
-        vector FIX 6 addresses -- it points at one specific file, not an
-        arbitrary subtree -- and continues to be finalized like any other
-        markdown page, converging to a no-op."""
+    def test_symlinked_file_is_skipped(self):
+        """A symlinked *file* is an escape vector too: the link lives inside
+        openwiki/ but its target can be any file on disk, so stamping or
+        backfilling through it would write outside the wiki. Every pass must
+        treat it as invisible, exactly like a symlinked directory."""
         real = self.tmp / "real.md"
         real.write_text("# Real\n\nBody.\n", encoding="utf-8")
         link = self.wiki / "linked.md"
@@ -1242,18 +1265,9 @@ class TestIdempotence(TempWiki):
             self.skipTest("symlinks not supported on this platform/filesystem")
 
         self.full_run()
-        # The symlinked page is a real, writable, live file and gets front
-        # matter backfilled through the link (in --snapshot mode), same as
-        # any other page.
-        self.assertTrue(real.read_text(encoding="utf-8").startswith("---\n"))
-        after_one = self.snapshot()
-
-        snap = self.run_cli("--snapshot")
-        self.assertEqual(snap.returncode, 0, snap.stderr)
-        second = self.run_cli()
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertIn("indexes 0, links 0, provenance 0", second.stdout)
-        self.assertEqual(self.snapshot(), after_one, "second run must be byte-identical")
+        self.assertEqual(real.read_text(encoding="utf-8"), "# Real\n\nBody.\n")
+        # No real page remains, so there is no index to link the link from.
+        self.assertFalse((self.wiki / "index.md").exists())
 
 
 class TestPunctuatedAnchors(TempWiki):
@@ -1833,11 +1847,11 @@ class TestClaims(ClaimsWiki):
 
     def test_nested_page_uses_the_double_underscore_ledger_name(self):
         p = self.write("arch/overview.md", self.PAGE)
-        self.ledger("arch__overview", [self.claim(evidence=["repo://src/gone.py"])])
+        self.ledger("arch/overview", [self.claim(evidence=["repo://src/gone.py"])])
         self.snapshot()
         self.run_pass()
         self.assertIn("openwiki: stale claim c1", p.read_text(encoding="utf-8"))
-        self.assertEqual(self.statuses("arch__overview"), ["stale"])
+        self.assertEqual(self.statuses("arch/overview"), ["stale"])
 
     def test_non_repo_evidence_is_left_unchecked(self):
         self.source("src/a.py", "one\ntwo\n")
@@ -1950,6 +1964,16 @@ class TestClaimsSubmit(ClaimsWiki):
         self.assertEqual(summary["retracted"], 1)
         rows = {r[0]: r[3] for r in self.rows()}
         self.assertEqual(rows, {"c1": "current", "c3": "current"})
+
+    def test_missing_wiki_dir_is_an_error_not_a_stray_ledger(self):
+        """Wrong cwd is the common mistake: sqlite would happily create an
+        empty ledger under $HOME while the real one stays untouched."""
+        stray = self.tmp / "nope" / "openwiki"
+        with self.assertRaises(ValueError) as ctx:
+            finalize.claims_submit(stray, "a", {"claims": [
+                {"statement": "s", "evidence": []}]})
+        self.assertIn("no such wiki directory", str(ctx.exception))
+        self.assertFalse((self.tmp / "nope").exists())
 
     def test_submit_creates_the_ledger_but_pass_never_does(self):
         self.assertFalse(finalize.claims_db_path(self.wiki).exists())
@@ -2340,6 +2364,44 @@ class TestReviewFixes(TempWiki):
         self.assertNotEqual(finalize.page_id_for(a, self.wiki),
                             finalize.page_id_for(b, self.wiki))
 
+    def test_page_id_is_the_documented_wiki_relative_path(self):
+        p = self.write("concepts/a_b.md", "# A\n")
+        self.assertEqual(finalize.page_id_for(p, self.wiki), "concepts/a_b")
+
+    def test_openwikiignore_applies_below_the_first_level(self):
+        (self.tmp / ".openwikiignore").write_text("openwiki/sub/deep/\n",
+                                                  encoding="utf-8")
+        self.write("sub/deep/a.md", "# A\n")
+        self.write("sub/keep.md", "# K\n")
+        self.assertNotIn(self.wiki / "sub" / "deep" / "a.md",
+                         finalize.markdown_files(self.wiki))
+        finalize.pass_indexes(self.wiki)
+        self.assertFalse((self.wiki / "sub" / "deep" / "index.md").exists())
+        sub_index = (self.wiki / "sub" / "index.md").read_text(encoding="utf-8")
+        self.assertNotIn("deep/index.md", sub_index)
+
+    def test_ignored_directory_gets_no_dead_index_link(self):
+        (self.tmp / ".openwikiignore").write_text("openwiki/vendor/\n",
+                                                  encoding="utf-8")
+        self.write("vendor/x.md", "# X\n")
+        self.write("a.md", "# A\n")
+        finalize.pass_indexes(self.wiki)
+        self.assertNotIn("vendor", (self.wiki / "index.md").read_text(encoding="utf-8"))
+
+    def test_indented_generated_key_is_not_promoted(self):
+        p = self.write("a.md", "---\ntype: Reference\nmeta:\n  generated: keepme\n---\n\n# A\n")
+        finalize.pass_frontmatter(self.wiki)
+        out = p.read_text(encoding="utf-8")
+        self.assertIn("meta:\n  generated: keepme", out)
+
+    def test_a_fence_closes_only_on_its_own_character_and_length(self):
+        text = "# A\n\n````\n```\n# not a heading\n````\n\n# Real\n"
+        self.assertEqual(finalize.headings(text), {"a", "real"})
+
+    def test_a_closing_fence_takes_no_info_string(self):
+        text = "# A\n\n```python\nx = 1\n```trailing\n# still code\n```\n\n# Real\n"
+        self.assertEqual(finalize.headings(text), {"a", "real"})
+
     def test_generated_by_with_flow_glyphs_is_quoted_and_round_trips(self):
         for actor in ("model{v2}", "team[a]", "ns: model"):
             text = "---\ntype: Reference\n---\n\n# A\n"
@@ -2391,6 +2453,20 @@ class TestReviewClaims(ClaimsWiki):
         self.assertNotIn("stale claim c1", out)
         self.assertIn("stale claim c2", out)
         self.assertFalse(out.endswith("\n"))
+
+    def test_marker_of_a_retracted_claim_is_removed(self):
+        p = self.write("a.md", self.PAGE)
+        self.source("src/a.py", "one\n")
+        self.ledger("a", [self.claim("c1", evidence=["repo://src/a.py"])])
+        self.snapshot()
+        self.source("src/a.py", "two\n")
+        self.run_pass()
+        self.assertEqual(self.statuses(), ["stale"])
+        self.assertIn("stale claim c1", p.read_text(encoding="utf-8"))
+        finalize.claims_submit(self.wiki, "a", {"retractedClaimIds": ["c1"]})
+        self.run_pass()
+        self.assertEqual(self.rows(), [])
+        self.assertNotIn("stale claim c1", p.read_text(encoding="utf-8"))
 
     def test_explicit_ids_land_before_generated_numbering(self):
         summary = finalize.claims_submit(self.wiki, "a", {"claims": [

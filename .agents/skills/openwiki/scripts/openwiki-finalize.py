@@ -44,7 +44,7 @@ RESERVED = {"index.md", "log.md", "_plan.md", "_sidebar.md", "INSTRUCTIONS.md"}
 # this script's stdout, so the banner is free to add and turns "why did it do
 # that" into one line of output. Must match package.json --
 # TestVersionBanner fails the build when it drifts.
-VERSION = "0.9.34"
+VERSION = "0.10.0"
 
 GENERATED_FIELD = "openwiki_generated"
 FALLBACK_TYPE = "Reference"
@@ -54,17 +54,17 @@ FALLBACK_TYPE = "Reference"
 # repository evidence, so every markdown-finding pass has to treat it as
 # invisible: otherwise pass_frontmatter backfills it, pass_provenance stamps it,
 # and pass_indexes both overwrites its authored index and links it from the root.
-# decisions/ is the same kind of thing: ADRs are written by hand or by the
-# openwiki-terms skill, never derived from code, so nothing may regenerate them.
+# decisions/ is the same kind of thing: ADRs are written by hand, never derived
+# from code, so nothing may regenerate them.
 # Matched by name at any depth, which is the cheap version -- a repository that
 # genuinely wants a documented concept directory called "experience" or
 # "decisions" has to pick another name.
 EXCLUDED_DIRS = {"experience", "decisions"}
 
 # Pages that live in the wiki but are not OpenWiki output: the glossary is
-# authored (openwiki-terms skill or by hand) and has no repository evidence to
+# authored by hand and has no repository evidence to
 # derive from, so it stays out of every pass for the same reason as
-# EXCLUDED_DIRS. Root only -- the skill keeps exactly one, and a nested
+# EXCLUDED_DIRS. Root only -- there is exactly one, and a nested
 # concepts/glossary.md is ordinary documentation that must stay visible.
 # Links *to* it still resolve: pass_links only requires the target to exist.
 EXCLUDED_FILES = {"glossary.md"}
@@ -184,8 +184,10 @@ def parse_fields(fields_text):
 
 
 def derive_title(body):
-    for line in body.splitlines():
-        if line.startswith("# "):
+    lines = body.split("\n")
+    fenced = _fenced_lines(lines)
+    for i, line in enumerate(lines):
+        if i not in fenced and line.startswith("# "):
             return line[2:].strip() or None
     return None
 
@@ -236,7 +238,9 @@ def ensure_frontmatter(text, fallback_title):
             return ("---" + newline + newline.join(lines) + newline
                     + "---" + newline + body)
 
-        injected = "type: %s%s%s: true%s" % (FALLBACK_TYPE, newline, GENERATED_FIELD, newline)
+        generated = ("" if any(_is_key_line(l, GENERATED_FIELD) for l in lines)
+                     else "%s: true%s" % (GENERATED_FIELD, newline))
+        injected = "type: %s%s%s" % (FALLBACK_TYPE, newline, generated)
         return "---" + newline + injected + fields_text + "---" + newline + body
 
     # Only type and title are derived. Upstream is explicit that a
@@ -299,9 +303,9 @@ def _subdirs(directory):
             continue
 
 
-def _iter_dirs(root):
-    """Yield root and every subdirectory beneath it, never descending into a
-    symlinked directory.
+def _iter_dirs(directory, wiki=None):
+    """Yield directory and every subdirectory beneath it, never descending
+    into a symlinked directory or an ignored path.
 
     A symlinked directory can point anywhere (including outside the wiki),
     so every markdown-finding pass must treat it -- and everything beneath
@@ -309,13 +313,22 @@ def _iter_dirs(root):
     index.md into one. Never following a symlink also makes a symlink loop
     structurally impossible to hang on: a loop is made entirely of
     symlinks, and none of them are ever traversed.
+
+    `wiki` is the root the ignore patterns and relative paths are resolved
+    against. The patterns are read once, from the repository root: re-reading
+    them per level would look for `<subdir>/.openwikiignore` and silently
+    lose every nested pattern.
     """
-    yield root
-    patterns = _ignore_patterns(root)
-    for child in _subdirs(root):
+    wiki = directory if wiki is None else wiki
+    yield from _walk_dirs(directory, wiki, _ignore_patterns(wiki))
+
+
+def _walk_dirs(directory, wiki, patterns):
+    yield directory
+    for child in _subdirs(directory):
         if (child.name not in EXCLUDED_DIRS
-                and not _ignore_hit(child, root, patterns)):
-            yield from _iter_dirs(child)
+                and not _ignore_hit(child, wiki, patterns)):
+            yield from _walk_dirs(child, wiki, patterns)
 
 
 def markdown_files(wiki):
@@ -329,6 +342,10 @@ def markdown_files(wiki):
         files.extend(
             child for child in children
             if child.suffix == ".md" and child.is_file()
+            # A symlinked file can point outside the wiki; writing through it
+            # would land outside openwiki/, so it is invisible like a
+            # symlinked directory.
+            and not child.is_symlink()
             and not _excluded_page(child, wiki)
             and not _ignore_hit(child, wiki, patterns)
         )
@@ -385,16 +402,19 @@ def _has_real_markdown(directory, wiki):
     Never descends into a symlinked subdirectory -- see _iter_dirs -- so a
     directory whose only markdown lives behind a symlink is correctly
     reported as empty, matching pass_indexes' refusal to write through
-    that symlink.
+    that symlink. Ignored files and symlinked files do not count either.
     """
-    for d in _iter_dirs(directory):
+    patterns = _ignore_patterns(wiki)
+    for d in _iter_dirs(directory, wiki):
         try:
             children = d.iterdir()
         except OSError:
             continue
         for child in children:
-            if child.suffix == ".md" and child.is_file() and child.name not in RESERVED \
-                    and not _excluded_page(child, wiki):
+            if child.suffix == ".md" and child.is_file() and not child.is_symlink() \
+                    and child.name not in RESERVED \
+                    and not _excluded_page(child, wiki) \
+                    and not _ignore_hit(child, wiki, patterns):
                 return True
     return False
 
@@ -424,8 +444,13 @@ def _dir_entry(child):
 def render_index(directory, wiki):
     """Render a directory index. Deterministic: entries are sorted by href."""
     is_root = directory.resolve() == wiki.resolve()
+    patterns = _ignore_patterns(wiki)
     entries = []
     for child in sorted(directory.iterdir(), key=lambda p: p.name):
+        # An ignored path is outside the read boundary: linking it would
+        # point at a target no pass ever writes.
+        if _ignore_hit(child, wiki, patterns):
+            continue
         if child.is_dir() and not child.is_symlink():
             if child.name in EXCLUDED_DIRS:
                 # The exclusion stops this script WRITING inside the layer; it
@@ -461,6 +486,7 @@ def render_index(directory, wiki):
         # an existing file, so pass_links (which runs right after this pass)
         # never sees a missing target.
         elif child.suffix == ".md" and child.name not in RESERVED \
+                and not child.is_symlink() \
                 and (not _excluded_page(child, wiki)
                      or (is_root and child.name in EXCLUDED_FILES)):
             entries.append((_encode_href(child.name), index_label(child)))
@@ -476,7 +502,7 @@ def render_index(directory, wiki):
 def pass_indexes(wiki):
     """Generate index.md for the wiki root and every directory holding pages."""
     changed = []
-    orphans = []
+    removed = []
     # A symlinked directory can point outside the wiki (e.g.
     # openwiki/linkdir -> ../outside); writing its index.md would then land
     # outside openwiki/, violating the "writes only inside openwiki/"
@@ -489,9 +515,26 @@ def pass_indexes(wiki):
 
         # Check if directory has real (non-reserved) markdown
         if not _has_real_markdown(directory, wiki):
-            # If index.md exists but directory has no real pages, it's orphaned
+            # index.md is generated and reserved, never authored: when the last
+            # page of a directory is gone the index it generated would keep
+            # linking the deleted page, and pass_links never looks inside a
+            # reserved file, so that dead link would survive every run. Remove
+            # it -- the file belongs to this pass, not to the wiki's content.
+            # The root index is regenerated (empty) instead of removed: a wiki
+            # whose pages were all deleted still needs its entry point.
             if target.exists():
-                orphans.append(str(target))
+                if directory.resolve() == wiki.resolve():
+                    rendered = render_index(directory, wiki)
+                    if read_text_or_none(target) != rendered \
+                            and write_text_or_skip(target, rendered):
+                        changed.append(str(target))
+                elif target.is_file() and not target.is_symlink():
+                    try:
+                        target.unlink()
+                    except OSError:
+                        pass
+                    else:
+                        removed.append(str(target))
             continue
 
         rendered = render_index(directory, wiki)
@@ -500,9 +543,9 @@ def pass_indexes(wiki):
         if existing != rendered and write_text_or_skip(target, rendered):
             changed.append(str(target))
 
-    # Report orphaned indexes
-    for orphan in orphans:
-        print("openwiki-finalize: orphaned index (no pages remain): %s" % orphan)
+    # Report removed orphaned indexes
+    for path in removed:
+        print("openwiki-finalize: removed orphaned index (no pages remain): %s" % path)
 
     return changed
 
@@ -581,11 +624,19 @@ def headings(text):
 
     When multiple headings slugify identically, they are numbered:
     first is 'dup', second is 'dup-1', third is 'dup-2', etc.
+    Headings inside fenced code blocks are examples, not headings.
     """
     _, body = split_frontmatter(text)
+    lines = body.split("\n")
+    fenced = _fenced_lines(lines)
     slugs = []
     seen = {}
-    for m in ATX_RE.finditer(body):
+    for i, line in enumerate(lines):
+        if i in fenced:
+            continue
+        m = ATX_RE.match(line)
+        if not m:
+            continue
         slug = slugify(m.group(2))
         if slug not in seen:
             seen[slug] = 0
@@ -825,10 +876,13 @@ def _fence_spans(lines):
     """(open_idx, close_idx, info, indent) per fenced block.
 
     Same fence rule as pass_links: a fence closes only with the character that
-    opened it. An unterminated fence runs to the end of the body.
+    opened it, at least as long as the opener, and with nothing but whitespace
+    after it (an info string on a "closing" line is content, not a close). An
+    unterminated fence runs to the end of the body.
     """
     spans = []
     fence_char = None
+    fence_len = 0
     start = 0
     info = ""
     indent = ""
@@ -836,12 +890,15 @@ def _fence_spans(lines):
         stripped = line.lstrip()
         if not (stripped.startswith("```") or stripped.startswith("~~~")):
             continue
+        run = len(stripped) - len(stripped.lstrip(stripped[0]))
         if fence_char is None:
             fence_char = stripped[0]
+            fence_len = run
             start = i
             indent = line[: len(line) - len(stripped)]
-            info = stripped[3:].strip()
-        elif stripped[0] == fence_char:
+            info = stripped[run:].strip()
+        elif (stripped[0] == fence_char and run >= fence_len
+              and not stripped[run:].strip()):
             spans.append((start, i, info, indent))
             fence_char = None
     if fence_char is not None:
@@ -954,7 +1011,7 @@ def state_path_for(wiki):
 
 
 _GENERATED_RE = re.compile(
-    r"^\s*generated:\s*\{\s*by:\s*(?P<by>\"[^\"]*\"|[^,}]+?)\s*"
+    r"^generated:\s*\{\s*by:\s*(?P<by>\"[^\"]*\"|[^,}]+?)\s*"
     r"(?:,\s*at:\s*(?P<at>[^}]+?)\s*)?\}\s*$"
 )
 
@@ -995,10 +1052,15 @@ def read_generated_event(text):
 
 
 def _is_key_line(line, key):
-    """Whether a front-matter line assigns the top-level `key`."""
-    stripped = line.strip()
-    return (stripped == key or stripped.startswith(key + ":")
-            or stripped.startswith(key + " :"))
+    """Whether a front-matter line assigns the top-level `key`.
+
+    An indented `generated:`/`title:` belongs to a nested map, not to the
+    page's top-level block; matching it would hoist a producer field to the
+    top level and leave the nested map broken.
+    """
+    return (not line[:1].isspace()
+            and (line == key or line.startswith(key + ":")
+                 or line.startswith(key + " :")))
 
 
 def _split_fields(text):
@@ -1082,6 +1144,9 @@ def repair_frontmatter(text):
     optional scalars. `openwiki_translation_pending` — a code-managed marker —
     is never touched."""
     def keep(line):
+        # Nested map entries belong to their producer; never rewrite them.
+        if line[:1].isspace():
+            return True
         key = line.split(":", 1)[0].strip() if ":" in line else None
         if key == "generated" and not _GENERATED_RE.match(line):
             return False
@@ -1176,9 +1241,16 @@ def claims_db_path(wiki):
 
 
 def page_id_for(path, wiki):
-    """Ledger key for a page: relative path without .md, '/' turned into '__'."""
-    return path.relative_to(wiki).with_suffix("").as_posix().replace(
-        "_", "_u").replace("/", "__")
+    """Ledger key for a page: its path relative to the wiki, `.md` stripped,
+    slashes kept.
+
+    This is exactly the `<page-id>` the skill tells workers to pass to
+    claims-submit (page path relative to openwiki/, slashes kept). Escaping
+    the path here instead would make every submit for a nested page -- or any
+    page whose name contains an underscore -- write to a key the gate never
+    reads.
+    """
+    return path.relative_to(wiki).with_suffix("").as_posix()
 
 
 def _open_claims(wiki, warn=False):
@@ -1281,14 +1353,15 @@ def refresh_source_hashes(wiki):
     """Rewrite source_hashes from every repo:// path the ledger cites.
     Returns the number of rows written; no database means nothing to do.
 
-    A source that cannot be read gets no row: pass_claims then reports it as
-    missing evidence, which is the honest answer, rather than recording a
-    hash that would make the claim look verified.
+    A source that can no longer be read keeps its previous baseline when one
+    was recorded: dropping the row would downgrade every claim on it from
+    stale to unverifiable, hiding the very change the gate exists to catch.
     """
     db = _open_claims(wiki)
     if db is None:
         return 0
     root = _repo_root(wiki)
+    existing = read_source_hashes(db)
     hashes = {}
     try:
         for (raw,) in db.execute("SELECT evidence FROM claims").fetchall():
@@ -1302,6 +1375,8 @@ def refresh_source_hashes(wiki):
                 sha = _file_sha256(path)
                 if sha is not None:
                     hashes[parsed[0]] = sha
+                elif parsed[0] in existing:
+                    hashes[parsed[0]] = existing[parsed[0]]
         db.execute("DELETE FROM source_hashes")
         db.executemany("INSERT INTO source_hashes (path, sha) VALUES (?, ?)",
                        sorted(hashes.items()))
@@ -1324,6 +1399,16 @@ def read_source_hashes(db):
 def _stale_marker_re(claim_id):
     return re.compile(r"^[ \t]*<!--\s*%s %s:[^\n]*?-->\r?$" % (
         re.escape(STALE_MARKER_PREFIX), re.escape(claim_id)))
+
+
+_STALE_MARKER_ID_RE = re.compile(
+    r"^[ \t]*<!--\s*%s (.+?):[^\n]*?-->\r?$" % re.escape(STALE_MARKER_PREFIX))
+
+
+def _stale_marker_ids(body):
+    """Claim ids whose stale markers are currently on the page."""
+    return {m.group(1) for line in body.split("\n")
+            if (m := _STALE_MARKER_ID_RE.match(line))}
 
 
 def _claim_problems(evidence, root, source_hashes, line_counts):
@@ -1358,10 +1443,14 @@ def _claim_problems(evidence, root, source_hashes, line_counts):
                 reasons.append("evidence line range out of bounds: %s#L%d-L%d "
                                "(file has %d lines)" % (rel, start, end, count))
                 continue
+        current = _file_sha256(path)
+        if current is None:
+            reasons.append("evidence file unreadable: %s" % rel)
+            continue
         recorded = source_hashes.get(rel)
         if recorded is None:
             unverifiable += 1
-        elif _file_sha256(path) != recorded:
+        elif current != recorded:
             reasons.append("evidence source changed: %s" % rel)
     return reasons, unverifiable
 
@@ -1397,17 +1486,29 @@ def pass_claims(wiki):
     source_hashes = read_source_hashes(db)
     line_counts = {}
     changed = []
+    db_touched = False
     def reconcile(path, text, root):
+        nonlocal db_touched
         page_id = page_id_for(path, wiki)
         rows = db.execute(
             "SELECT id, evidence, status FROM claims WHERE page_id = ? "
             "ORDER BY id", (page_id,)).fetchall()
         if not rows:
-            return text
+            # A page whose every claim was retracted has no row left to restore
+            # the marker from, but the gate still owns the markers it wrote:
+            # drop the orphans so a withdrawn claim leaves no stale warning.
+            fm_text, body = split_frontmatter(text)
+            orphans = _stale_marker_ids(body)
+            if not orphans:
+                return text
+            new_body = _sync_stale_markers(
+                body, [], sorted(orphans), "\r\n" if "\r\n" in body else "\n")
+            return _rebuild(fm_text, new_body)
         fm_text, body = split_frontmatter(text)
         stale = []
         restore = []
         updates = []
+        safe_ids = {_comment_safe(cid) for cid, _raw, _status in rows}
         for cid, raw, status in rows:
             # The ledger key stays the raw id; only marker text and its
             # regex use the comment-safe spelling, so an id containing
@@ -1425,6 +1526,10 @@ def pass_claims(wiki):
                 if status == "stale":
                     updates.append(("current", page_id, cid))
                 restore.append(safe)
+        # A claim retracted through claims-submit deletes its row; the marker
+        # it left is then an orphan no row can ever restore. The gate owns the
+        # markers, so it drops those too.
+        restore.extend(sorted(_stale_marker_ids(body) - safe_ids))
         new_body = _sync_stale_markers(
             body, stale, restore, "\r\n" if "\r\n" in body else "\n")
         if updates:
@@ -1432,7 +1537,7 @@ def pass_claims(wiki):
                 "UPDATE claims SET status = ? WHERE page_id = ? AND id = ?",
                 updates)
             db.commit()
-            changed.append(str(claims_db_path(wiki)))
+            db_touched = True
         return _rebuild(fm_text, new_body) if new_body != body else text
 
     try:
@@ -1441,6 +1546,8 @@ def pass_claims(wiki):
         print("openwiki-finalize: claims pass skipped (%s)" % exc.__class__.__name__)
     finally:
         db.close()
+    if db_touched:
+        changed.append(str(claims_db_path(wiki)))
     return changed
 
 
@@ -1468,10 +1575,18 @@ def claims_submit(wiki, page_id, payload):
     for claim in payload.get("claims") or []:
         if not isinstance(claim, dict):
             continue
-        for ref in _evidence_list(claim.get("evidence")):
+        evidence = claim.get("evidence")
+        if evidence is not None and not isinstance(evidence, list):
+            raise ValueError("evidence must be a JSON array of repo:// refs")
+        for ref in _evidence_list(evidence):
             if not isinstance(ref, str) or not _EVIDENCE_RE.match(ref):
                 raise ValueError(
                     "evidence must be repo://<path>[#L<n>-L<m>], got %r" % (ref,))
+    # 目录不存在时 sqlite 会静默建出一个空账本：在错误的工作目录下运行
+    # （例如从 $HOME 而不是仓库根）会把 claims 写进一个永远没人读的库，
+    # 而真正的账本什么都没收到。宁可报错。
+    if not wiki.is_dir():
+        raise ValueError("no such wiki directory: %s" % wiki)
     db = _connect_claims(wiki, create=True)
     if db is None:
         return None
@@ -1719,7 +1834,11 @@ def main():
     print("openwiki-finalize: indexes %d, links %d, provenance %d"
           % (len(idx), len(lnk), len(prov)))
     print("openwiki-finalize: claims %d, mermaid %d" % (len(clm), len(mmd)))
+    seen = set()
     for path in idx + lnk + clm + mmd + prov:
+        if path in seen:
+            continue
+        seen.add(path)
         print("  + %s" % path)
     return 0
 

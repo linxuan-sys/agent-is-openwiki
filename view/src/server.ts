@@ -5,7 +5,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { watch } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { buildGraph, type WikiGraph } from "./graph.js";
@@ -95,22 +95,35 @@ export async function runVisualizeServer(
     }
   };
 
-  const server = createServer(
-    createRequestHandler({
-      // The graph is rebuilt (reassigned) on every file change, so read it live
-      // per request rather than capturing a stale snapshot.
-      getGraph: () => graph,
-      wikiRoot,
-      clientJs,
-      clientLibJs,
-      stylesCss,
-      sseClients,
-    }),
-  );
+  const handler = createRequestHandler({
+    // The graph is rebuilt (reassigned) on every file change, so read it live
+    // per request rather than capturing a stale snapshot.
+    getGraph: () => graph,
+    wikiRoot,
+    clientJs,
+    clientLibJs,
+    stylesCss,
+    sseClients,
+  });
+  // The handler is async: an uncaught rejection would otherwise take down the
+  // process. Answer 500 (or just close the stream) instead.
+  const server = createServer((req, res) => {
+    handler(req, res).catch((error: unknown) => {
+      process.stderr.write(`  ! request failed: ${(error as Error).message}\n`);
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "text/plain" });
+      }
+      res.end("Internal error");
+    });
+  });
 
   return new Promise<void>((resolve) => {
     process.once("SIGINT", () => {
       process.stdout.write("\n  stopped.\n");
+      // SSE responses never end on their own, so close them before closing the
+      // server or Ctrl-C would hang waiting for those sockets.
+      for (const client of sseClients) client.end();
+      server.closeAllConnections?.();
       server.close(() => resolve());
     });
     listen(server, options.port, PORT_ATTEMPTS, (boundPort) => {
@@ -172,6 +185,9 @@ function createRequestHandler(
   deps: RequestHandlerDeps,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const { getGraph, wikiRoot, clientJs, clientLibJs, stylesCss, sseClients } = deps;
+  // Resolve the wiki root once; /vault/ symlink checks compare real paths, and
+  // the root itself may sit behind symlinked components.
+  const realRoot = realpath(wikiRoot).catch(() => wikiRoot);
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = req.url ?? "/";
@@ -219,7 +235,15 @@ function createRequestHandler(
     // Vault assets: images referenced by relative path from markdown pages.
     // Only image extensions inside wikiRoot are servable; traversal is rejected.
     if (url.startsWith("/vault/")) {
-      const rel = decodeURIComponent(url.slice("/vault".length));
+      let rel: string;
+      try {
+        rel = decodeURIComponent(url.slice("/vault".length));
+      } catch {
+        // Malformed percent-escape in the URL; it cannot name a vault file.
+        res.writeHead(400, { "content-type": "text/plain" });
+        res.end("Bad request");
+        return;
+      }
       const file = path.resolve(wikiRoot, `.${rel}`);
       const ext = path.extname(file).toLowerCase();
       const types: Record<string, string> = {
@@ -232,17 +256,35 @@ function createRequestHandler(
         ".avif": "image/avif",
         ".ico": "image/x-icon",
       };
-      if (
-        !file.startsWith(wikiRoot + path.sep) ||
-        !types[ext] ||
-        !(await stat(file).catch(() => null))?.isFile()
-      ) {
+      if (!file.startsWith(wikiRoot + path.sep) || !types[ext]) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("Not found");
+        return;
+      }
+      // stat/readFile follow symlinks, so check the resolved target against the
+      // resolved root; a symlink pointing outside the wiki must not leak files.
+      const root = await realRoot;
+      const target = await realpath(file).catch(() => null);
+      if (!target || !target.startsWith(root + path.sep)) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("Not found");
+        return;
+      }
+      const info = await stat(target).catch(() => null);
+      if (!info?.isFile()) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("Not found");
+        return;
+      }
+      // The file can vanish or become unreadable between stat and read.
+      const body = await readFile(target).catch(() => null);
+      if (!body) {
         res.writeHead(404, { "content-type": "text/plain" });
         res.end("Not found");
         return;
       }
       res.writeHead(200, { "content-type": types[ext] });
-      res.end(await readFile(file));
+      res.end(body);
       return;
     }
     // Only these fixed routes exist; no other filesystem path is derived from req.url.

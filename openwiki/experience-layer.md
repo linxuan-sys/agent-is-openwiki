@@ -3,7 +3,7 @@ type: 子系统概念
 title: 经验层
 description: openwiki/experience/ 是一份跨会话不断积累的档案，记录值得转化为 skill 的模式 —— 为什么它在结构上豁免于每一趟生成流程，三道守卫如何强制这一点，以及两个 skill 模式（observe 与 distill）如何写入和晋升它。
 tags: [openwiki-cc, experience-layer, finalizer, skills, wikiskill]
-generated: { by: group/free, at: 2026-12-13T09:49:44Z }
+generated: { by: "group/free[1m]", at: 2026-12-14T10:24:43Z }
 ---
 
 # 经验层
@@ -137,7 +137,7 @@ finalizer 的排除挡住确定性 pass，挡不住模型。Phase 1 planner 的�
 测试会在这句话离开该文件的那刻失败。
 
 同一段共享纪律还有一条并列的手写区规则：`openwiki/glossary.md` 与 `openwiki/decisions/`
-永不进计划、永不重写或补 front matter，因为它们是 `openwiki-terms` 技能或人手写的内容
+永不进计划、永不重写或补 front matter，因为它们是手写内容
 （见 [术语表与决策记录](glossary-and-decisions.md)）。
 
 ## 守卫 3 —— gate hook 忽略观察（已移除）

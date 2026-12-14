@@ -17,7 +17,7 @@
 只有两条命令，没有斜杠命令、没有插件清单：
 
 ```bash
-wiki install <host>     # 把两个技能符号链接进宿主技能目录（+ 会话开始提醒钩子）
+wiki install <host>     # 把技能符号链接进宿主技能目录（+ 会话开始提醒钩子）
 wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用当前目录）
 ```
 
@@ -37,7 +37,7 @@ wiki view [wiki-dir]    # 浏览器实时预览一个 wiki（不给目录就用�
 | 部件 | 文件 | 职责 |
 | --- | --- | --- |
 | 规程 | `.agents/skills/openwiki/SKILL.md`（中文） | 智能体定义：模式判定、更新窗、planner/page 提示词、写作纪律 |
-| 术语 | `.agents/skills/openwiki-terms/` | `openwiki/` 下的术语表与决策记录：人写、不生成、不参与任何闸门，跑多少次都不会被重写 |
+| 手写区 | `openwiki/glossary.md`、`openwiki/decisions/` | 人写的术语表与决策记录：不生成、不参与任何闸门，跑多少次都不会被重写 |
 | 闸 | `scripts/openwiki-finalize.py`（技能目录内有一份字节相同的 twin） | 确定性收尾：索引、链接、claims 账本、mermaid lint、出处 |
 | 预览 | `view/dist/*`，由 `scripts/bin.cjs` serve | 浏览器图谱 + markdown 阅读 + 实时刷新 |
 
@@ -185,17 +185,17 @@ npm install -g agent-is-openwiki     # 或 pnpm add -g agent-is-openwiki
 wiki install claude                  # claude | pi | codex | opencode | other
 ```
 
-`wiki install` 在宿主自己的技能目录里建两条**符号链接**——`openwiki` 与 `openwiki-terms`——分别指向包内
-对应技能文件夹，并（对四个真宿主）加会话开始提醒钩子。术语技能是独立的：它只写 `openwiki/glossary.md`
-与 `openwiki/decisions/`，收尾脚本把这两处当空气。
+`wiki install` 在宿主自己的技能目录里建一条**符号链接**——`openwiki`——指向包内技能文件夹，
+并（对四个真宿主）加会话开始提醒钩子。`openwiki/glossary.md` 与 `openwiki/decisions/` 是手写区，
+收尾脚本把这两处当空气，永远不会重写。
 
 | 宿主 | 技能符号链接 | 提醒钩子 |
 | --- | --- | --- |
-| `claude` | `~/.claude/skills/{openwiki,openwiki-terms}` | `~/.claude/settings.json` → `hooks.SessionStart` |
-| `pi` | `~/.pi/agent/skills/{openwiki,openwiki-terms}` | `~/.pi/agent/extensions/openwiki-wiki-context.ts` |
-| `codex` | `~/.codex/skills/{openwiki,openwiki-terms}` | `~/.codex/hooks/openwiki-wiki.json` |
-| `opencode` | `~/.config/opencode/skills/{openwiki,openwiki-terms}` | `~/.config/opencode/plugins/openwiki-wiki-context.ts` |
-| `other` | `~/.agents/skills/{openwiki,openwiki-terms}` | 无（通用 agents 目录） |
+| `claude` | `~/.claude/skills/openwiki` | `~/.claude/settings.json` → `hooks.SessionStart` |
+| `pi` | `~/.pi/agent/skills/openwiki` | `~/.pi/agent/extensions/openwiki-wiki-context.ts` |
+| `codex` | `~/.codex/skills/openwiki` | `~/.codex/hooks/openwiki-wiki.json` |
+| `opencode` | `~/.config/opencode/skills/openwiki` | `~/.config/opencode/plugins/openwiki-wiki-context.ts` |
+| `other` | `~/.agents/skills/openwiki` | 无（通用 agents 目录） |
 
 钩子只在当前工作目录含 `openwiki/` 时**注入一句提醒**，绝不 spawn 模型运行。生成的钩子产物把提醒函数
 内联进去（shell 命令走 base64），因此**不含任何绝对路径**——搬包、换系统、换用户都照样能用。
@@ -257,13 +257,12 @@ wiki install claude                  # claude | pi | codex | opencode | other
 | install 覆盖别人已有的 pi 扩展 / opencode 插件 | 装一次毁一次 | 认领检查，非自己写的一律拒绝 |
 | uninstall 留下 `{"SessionStart": []}` | 宿主每次会话报一个空钩子 | 摘完就清空键 |
 | 引用行号漂移后静默保留 | 文档说的位置早就不是那句话 | 判 stale 并在 `--issues` 里列出来 |
-| 手写区建了却没有入口 | 术语表和决策没人找得到 | 根索引两条固定入口 + 正文双向链接 |
+| 手写区建了却没有入口 | 术语表和决策没人找得到 | 根索引固定链术语表，决策记录靠正文链接 |
 
 ## 仓库布局
 
 ```
 .agents/skills/openwiki/   SKILL.md（中文）、commands/、scripts/（收尾器 twin）
-.agents/skills/openwiki-terms/  SKILL.md（中文默认）、GLOSSARY-FORMAT.md、ADR-FORMAT.md
 scripts/                   bin.cjs（wiki 入口）、install.cjs、hooks/wiki-context.cjs、
                            openwiki-finalize.py、test_finalize.py
 view/                      预览的 TypeScript 源码（prepublishOnly 构建进 view/dist）

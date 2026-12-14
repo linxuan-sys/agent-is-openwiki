@@ -702,7 +702,7 @@ function renderReader(id: string): void {
     .map((b) => {
       const t = byId(b);
       return t
-        ? `<span class="chip" data-id="${b}">${escapeHtml(t.title)}</span>`
+        ? `<span class="chip" data-id="${escapeHtml(b)}">${escapeHtml(t.title)}</span>`
         : "";
     })
     .join("");
@@ -772,7 +772,14 @@ function rewriteImages(node: WikiNode): void {
     .forEach((img) => {
       const src = img.getAttribute("src") ?? "";
       if (!src || /^(https?:|data:|\/\/)/i.test(src)) return;
-      const rel = normalize(dir, src.startsWith("/") ? src.slice(1) : src);
+      let clean = src;
+      try {
+        // marked percent-encodes non-ASCII targets; the vault paths use raw names.
+        clean = decodeURIComponent(src);
+      } catch {
+        // Keep literal percent signs; the source may still resolve as-is.
+      }
+      const rel = normalize(dir, clean.startsWith("/") ? clean.slice(1) : clean);
       img.src = "/vault/" + rel.split("/").map(encodeURIComponent).join("/");
     });
 }

@@ -3,7 +3,7 @@ type: 架构总览
 title: 架构 —— 一次运行如何执行
 description: agent-is-openwiki 一次运行背后的执行契约 —— 模式路由、git 证据/快照/系统提示词/finalize/元数据生命周期、Claims 对账、幂等性、根智能体文件行为、提示词溯源，以及为什么没有任何 pass 会在体验层内部写入、而根索引仍然链接到它。
 tags: [openwiki-cc, agent-port, agent-is-openwiki]
-generated: { by: group/free, at: 2026-12-13T13:44:18Z }
+generated: { by: "group/free[1m]", at: 2026-12-14T10:24:43Z }
 ---
 
 # 架构 —— 一次运行如何执行
@@ -17,8 +17,8 @@ npm 包 `agent-is-openwiki`（[wiki CLI](install-and-cli.md)）—— 提供给�
 ## 四个宿主，一份智能体定义
 
 智能体只写一次。[`SKILL.md`](../.agents/skills/openwiki/SKILL.md) 是所有宿主唯一的权威
-定义；`wiki install <host>` 把两个技能目录（`openwiki` 与 `openwiki-terms`）各建一条符号
-链接进宿主私有的 skill 目录（claude → `~/.claude/skills/`、pi → `~/.pi/agent/skills/`、
+定义；`wiki install <host>` 把技能目录（`openwiki`）建一条符号链接
+进宿主私有的 skill 目录（claude → `~/.claude/skills/`、pi → `~/.pi/agent/skills/`、
 codex → `~/.codex/skills/`、opencode → `~/.config/opencode/skills/`），`other` 走共享的
 `~/.agents/skills`（通用跨智能体目录，也是默认安装目标）。宿主各自发现自己 skill 目录里的
 `SKILL.md` 并从那里运行校验器（pi 额外得到一个会话上下文扩展 —— 见
@@ -73,7 +73,7 @@ python 脚本的 `claims-submit` 子命令，稀疏决策语义完全一致。
 - `git status --short` 在去掉 `openwiki/.last-update.json` 自身、`openwiki/glossary.md`、
   `openwiki/decisions/` 之下、`openwiki/experience/` 之下，以及仓库根的 `.openwiki-run.json`、
   `.openwiki-plan.json`、`.openwiki-claims.db` 之后为空 —— 体验子树由 observe 模式累积，
-  `glossary.md` 与 `decisions/` 由 [`openwiki-terms`](glossary-and-decisions.md) 技能或人手写，
+  `glossary.md` 与 `decisions/` 由人[手写](glossary-and-decisions.md)，
   三者都不是派生自仓库证据；三个根状态文件是工具自己的，仓库设不设 `.gitignore` 都不该由它们
   触发一次运行（否则空转检查在未忽略它们的仓库里永远失效）；
 - `HEAD == gitHead`，**或** `gitHead..HEAD` 中的每条路径都在 `openwiki/` 之下或属于上面那组
@@ -92,8 +92,11 @@ gitHead..HEAD` 加 `log gitHead..HEAD` 用于定向 —— 变更路径列表就
 `.openwiki-claims.db`）：它们留在摘要里只会让规划者以为那些文件也要重写。init、
 或没有先前元数据的 update，则改为 `log --max-count=20`。历史是一门纪律，不是规定的固定
 文本块。`.openwikiignore` 检查选择 git 历史/发现式提示词变体，并为整次运行设定读取边界。
-收尾的结构化整理同样在边界内：`markdown_files` 与 `_iter_dirs` 会跳过命中的文件与目录，
-所以被排除的路径不会被迁移 front matter、盖章、进索引或被标注。
+收尾的结构化整理同样在边界内，且规则在**每一层目录**上生效：`_walk_dirs` 逐级检查
+`_ignore_hit`（模式只从仓库根读一次，不会去子目录找第二份 `.openwikiignore`），
+`markdown_files`、`_has_real_markdown` 与 `render_index` 都跳过命中的文件与目录；文件与
+目录的符号链接也一律视为不可见。所以被排除的路径不会被迁移 front matter、盖章、进索引或
+被标注，被忽略的目录也不会得到索引或被父索引链接。
 
 若工作目录**不是 git 仓库**，技能只用 `git init -q` 建立基线，此外什么也不做：从不暂存、
 从不提交 —— 暂存和提交属于用户，与参考实现完全一致。首次运行因此不记录 `gitHead`（HEAD
@@ -117,13 +120,15 @@ python3 <finalizer> --snapshot openwiki
 ```
 
 为缺少 OKF front matter 的页面回填之（推断字段标注 `openwiki_generated: true`，供之后的
-运行升级），并维护仓库根的 `.openwiki-run.json`：每个概念页的正文哈希（去掉 front matter
+运行升级；字段识别只认列 0 的顶层键，嵌套映射里的同名 `generated:`/`title:` 不会被当作
+顶层字段提升或覆盖），并维护仓库根的 `.openwiki-run.json`：每个概念页的正文哈希（去掉 front matter
 后正文的 SHA-256）及其当前的 `generated` 事件。它是**滚动基线** —— 上一次收尾写回的哈希
 就是本轮起点，所以基线已存在时快照不覆盖它（覆盖会抹掉上次运行之后的手工改动，收尾就再也
 看不见），只有基线缺失时才建立它；wiki 目录还不存在时（init 的第一步）写一份空基线，
 否则收尾无状态可比，worker 之后写出的每一页都拿不到 `generated` 戳。快照模式还会刷新
-每条 Claim 证据引用背后的源文件哈希，并且一次 **claims 预检**（`python3 <finalizer>
---issues`）把过期的 Claim 暴露给规划器。
+每条 Claim 证据引用背后的源文件哈希 —— 读不到的源保留上一次记录的基线，而不是丢掉该行
+（丢掉会把相关 Claim 从 `stale` 降级成"无法核实"，恰好掩盖门禁要抓的变更）；并且一次
+**claims 预检**（`python3 <finalizer> --issues`）把过期的 Claim 暴露给规划器。
 
 **Step 3 —— 先规划，再写页面。** 编排者首先扮演**规划器**（参考实现的
 `createRepositoryPlannerPrompt`）：探索仓库，设计最小而完整的信息架构（层级路径、用于
@@ -163,24 +168,35 @@ worker 模型取而代之。**图示纪律**如今来自参考实现的共享提
 python3 <finalizer> claims-submit <page-id> <payload.json>
 ```
 
-其中 `<page-id>` 是相对 `openwiki/` 去掉 `.md` 的页面路径，稀疏 payload 只携带编辑所要求
-的决策：`confirmedClaimIds` 用于复核过的 issue Claim，`claims` 用于修订或新增命题（证据
-为规范的 `repo://` URI，可带 `#L20-L48` 行范围），`retractedClaimIds` 用于撤销的命题。账本
-是仓库根的 `.openwiki-claims.db`（sqlite3，标准库）。Claims 捕获 wiki 所依赖的、依赖源码
-的实质性命题 —— 职责、流程、不变量、边界 —— 使后续运行能发现其下的证据已经移动。
+其中 `<page-id>` 是相对 `openwiki/` 去掉 `.md` 的页面路径，账本键就是这条路径原样
+（`page_id_for` 保留斜杠、不转义下划线，与技能告诉 worker 传的值一致）；稀疏 payload 只
+携带编辑所要求的决策：`confirmedClaimIds` 用于复核过的 issue Claim，`claims` 用于修订或
+新增命题（`evidence` 必须是 JSON 数组，每项为规范的 `repo://` URI，可带 `#L20-L48` 行
+范围；裸路径或字符串会被拒绝），`retractedClaimIds` 用于撤销的命题。账本是仓库根的
+`.openwiki-claims.db`（sqlite3，标准库）；wiki 目录不存在时命令报 `no such wiki
+directory`，而不是让 sqlite 在错误位置静默建出一个空账本。Claims 捕获 wiki 所依赖的、
+依赖源码的实质性命题 —— 职责、流程、不变量、边界 —— 使后续运行能发现其下的证据已经移动。
 
 **Step 3b —— finalize（确定性，无模型参与）。** 以 finalize 模式运行
 [`scripts/openwiki-finalize.py`](../scripts/openwiki-finalize.py)：
 ```bash
 python3 <Step 2 的路径> openwiki --actor <你正在运行所用的模型>
 ```
-重新生成每个目录的 `index.md`（根目录带 `okf_version: "0.2"`），用 HTML 注释标注断开的
+重新生成每个目录的 `index.md`（根目录带 `okf_version: "0.2"`；目录里最后一页被删掉时，
+它生成的 `index.md` 被删除而不是留着指向死页 —— 根索引例外，重写为空索引 —— 并打印
+`removed orphaned index`，因为 `index.md` 是保留文件、`pass_links` 从不检查它，不删的话
+那条死链会活过每一次运行），用 HTML 注释标注断开的
 内部链接而不是删除任何东西（判定规则集与参考实现对齐：图片 `![]()` 与写在行内代码里的链接
 不校验；同文件 `#锚点` 校验、`#L10-L20` 行锚点不校验；`/` 开头的根绝对链接判错；`../`
-越过仓库根判错；锚点 slug 保留组合标记，例如分解重音与 `é` 等价），对每个 ```mermaid 围栏做结构化 lint（行尾悬空的箭头也算坏围栏）（失败的围栏降级为 ```text
-并附修复注释），将 Claim 证据与 Step 2 的源哈希对账（过期 Claim 在页面中得到修复注释、
-账本中 `status: stale`；复核后未变的证据恢复 `current`，对应注释由收尾清除；
-`claims-submit` 提交时就把证据源哈希记进账本，不必等下一次快照），然后对账 **generated 溯源**：
+越过仓库根判错；锚点 slug 保留组合标记，例如分解重音与 `é` 等价），对每个 ```mermaid 围栏做
+结构化 lint（行尾悬空的箭头也算坏围栏）（失败的围栏降级为 ```text 并附修复注释；围栏解析
+本身要求闭合围栏与开启者同字符、run 不短于开启者、且其后无 info string，所以
+`derive_title` 与 `headings` 都跳过围栏内的行），将 Claim 证据与 Step 2 的
+源哈希对账（过期 Claim 在页面中得到修复注释、账本中 `status: stale`；复核后未变的证据恢复
+`current`，对应注释由收尾清除；被 `claims-submit` 撤回而删除行的 Claim 留下的孤儿注释也
+一并清掉，即使该页已没有任何 Claim 行 —— 无行早退分支同样清理，注释归门禁所有；证据文件
+读不出来时记为 `evidence file unreadable: <path>` 问题而非静默跳过；`claims-submit` 提交
+时就把证据源哈希记进账本，不必等下一次快照），然后对账 **generated 溯源**：
 本次运行正文有变的页面被盖 `generated: { by: <actor>, at: <now> }` 戳并去掉任何遗留的
 `timestamp`；未变的页面保持（或恢复为）原有戳。最后它把本轮结束时的正文哈希写回
 `.openwiki-run.json`，总是以退出码 0 退出，从不删除内容。**没有基线就不盖戳**：`.openwiki-run.json` 缺失时（只跑了收尾而没
@@ -196,7 +212,7 @@ front matter 字段都不写 —— 没有基线就没有证据说哪页变了�
 它输出的第一行，在包括提前返回在内的每次运行中，都是这份拷贝自己的版本号：
 
 ```
-openwiki-finalize: version 0.9.33
+openwiki-finalize: version 0.10.0
 ```
 
 这行存在是因为脚本从上面 11 个候选路径解析，其中任何一个都可能装着 marketplace 安装、
@@ -204,7 +220,8 @@ openwiki-finalize: version 0.9.33
 从区分。已经有三起独立事故是过期的校验器静默做错事；最糟的一次重生成了一份手工撰写的
 `openwiki/experience/index.md`，并在一个完全没有 `EXCLUDED_DIRS` 的旧版本上盖了戳。
 `VERSION` 被 `TestVersionBanner` 钉在 `package.json` 上，因此它报告的数字就是用户据以
-安装的那个。没有任何东西解析这个脚本的 stdout，所以这个横幅毫无成本。
+安装的那个。没有任何东西解析这个脚本的 stdout，所以这个横幅毫无成本。收尾末尾的改动清单
+（`  + <path>`）对同一页去重：一页在多个 pass 里都改过，也只打印一次。
 
 **Step 4 —— 持久化元数据。** 在**每次**完成的运行上写 `openwiki/.last-update.json`，
 包括空转（参考实现的行为）：
@@ -250,7 +267,7 @@ Claims 账本让一次恢复的运行跳过正文和证据都已是最新的页�
   `_has_real_markdown(directory, wiki)` 会报告被排除目录内存在真实页面，每个父索引都会
   直连进该层。两道检查都在位时，这些区域永远不会在其内部得到索引写入、正文哈希条目、
   盖戳的 `generated` 字段或回填的 front matter 块。它们由自己的写入者拥有（体验层是
-  observe 模式，术语表与决策记录是 `openwiki-terms` 技能或人），而非由一次 wiki 运行，
+  observe 模式，术语表与决策记录是手写区），而非由一次 wiki 运行，
   所以那套机制永远不该碰它们。
 
   唯一有意为之的例外是导航（OW-9）。不在层内写入是不变量；让层*不可达*则是该不变量的
@@ -345,4 +362,4 @@ front matter 只派生 `type` 与 `title`（不猜 description）、收尾不迁
 - [experience-layer.md](experience-layer.md) —— 累积的 `openwiki/experience/` 子树及其
   三道守卫。
 - [glossary-and-decisions.md](glossary-and-decisions.md) —— 术语表与决策记录：两个手写区、
-  它们的格式，以及 `openwiki-terms` 技能如何维护它们。
+  它们的格式，以及生成运行为何跳过它们。
